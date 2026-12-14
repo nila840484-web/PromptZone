@@ -40,31 +40,15 @@ jobs:
 
       - name: Apply PromptZone App Icon and Dark Splash Screen
         run: |
-          ICON_SRC="src/assets/images/promptzone_app_icon_1797245233415.jpg"
           RES_DIR="android/app/src/main/res"
-
-          declare -A ICON_SIZES=( ["mdpi"]=48 ["hdpi"]=72 ["xhdpi"]=96 ["xxhdpi"]=144 ["xxxhdpi"]=192 )
-          declare -A FG_SIZES=( ["mdpi"]=108 ["hdpi"]=162 ["xhdpi"]=216 ["xxhdpi"]=324 ["xxxhdpi"]=432 )
-          declare -A FG_INNER=( ["mdpi"]=76 ["hdpi"]=114 ["xhdpi"]=152 ["xxhdpi"]=228 ["xxxhdpi"]=304 )
-
-          for density in "${!ICON_SIZES[@]}"; do
-            DIR="$RES_DIR/mipmap-$density"
-            mkdir -p "$DIR"
-            SZ="${ICON_SIZES[$density]}"
-            FGSZ="${FG_SIZES[$density]}"
-            FGIN="${FG_INNER[$density]}"
-            convert "$ICON_SRC" -resize "${SZ}x${SZ}" "$DIR/ic_launcher.png"
-            convert "$ICON_SRC" -resize "${SZ}x${SZ}" "$DIR/ic_launcher_round.png"
-            convert -size "${FGSZ}x${FGSZ}" "xc:#090412" \( "$ICON_SRC" -resize "${FGIN}x${FGIN}" \) -gravity center -composite "$DIR/ic_launcher_foreground.png"
-          done
-
-          mkdir -p "$RES_DIR/values"
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#090412</color>\n</resources>\n' > "$RES_DIR/values/ic_launcher_background.xml"
-
-          if [ -d "$RES_DIR/drawable" ]; then
-            convert -size 1080x1920 "xc:#090412" \( "$ICON_SRC" -resize 380x380 \) -gravity center -composite "$RES_DIR/drawable/splash.png"
-            find "$RES_DIR" -name "splash.png" -exec cp "$RES_DIR/drawable/splash.png" {} \;
+          cp -rf android-assets/res/mipmap-* "$RES_DIR/"
+          if grep -rl "ic_launcher_background" "$RES_DIR/values/" >/dev/null 2>&1; then
+            sed -i 's/#[0-9a-fA-F]\{6\}/#090412/g' $(grep -rl "ic_launcher_background" "$RES_DIR/values/")
+          else
+            mkdir -p "$RES_DIR/values"
+            cp -f android-assets/res/values/ic_launcher_background.xml "$RES_DIR/values/ic_launcher_background.xml"
           fi
+          find "$RES_DIR" -name "splash.png" -exec cp android-assets/res/drawable/splash.png {} \;
 
       - name: Cache Release Keystore
         id: cache-keystore
@@ -97,8 +81,9 @@ jobs:
       - name: Accept Android SDK licenses and build Release APK
         working-directory: android
         run: |
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
@@ -108,8 +93,10 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           PASS="${KEYSTORE_PASS:-PromptZone2026Key}"
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
           UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$UNSIGNED_APK"
           mkdir -p release-output
           "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" release-output/aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
