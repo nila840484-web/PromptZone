@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { getRedirectResult, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
 import {
   ArrowLeft,
   Check,
@@ -109,6 +110,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setRForce(releaseConfig.forceUpdate);
   }, [releaseConfig]);
 
+  const isNativeApp = Capacitor.isNativePlatform();
+
+  useEffect(() => {
+    getRedirectResult(auth).catch((err) => {
+      if (err instanceof Error) {
+        setAuthError(err.message);
+      }
+    });
+  }, []);
+
   const isAuthorizedAdmin =
     Boolean(user?.emailVerified) &&
     user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -118,12 +129,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     window.setTimeout(() => setStatusMsg((c) => (c === msg ? null : c)), 3500);
   };
 
+  const formatAuthError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (raw.includes('auth/unauthorized-domain')) {
+      return `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
+    if (raw.includes('auth/popup-blocked')) {
+      return 'Popup was blocked by your browser. Tap "Try Redirect Sign-In" below.';
+    }
+    if (raw.includes('auth/popup-closed-by-user')) {
+      return 'Sign-in window was closed before completing login. Please try again.';
+    }
+    return raw || 'Sign-in failed';
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    if (isNativeApp) {
+      setAuthError(
+        'Google Sign-In is blocked inside Android WebView APKs. Please open your InfinityFree website /admin page in Chrome to manage prompts.'
+      );
+      return;
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in failed');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-blocked') || msg.includes('operation-not-supported')) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(formatAuthError(redirectErr));
+          return;
+        }
+      }
+      setAuthError(formatAuthError(err));
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setAuthError(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
     }
   };
 
@@ -280,18 +330,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </p>
           </div>
           {authError && (
-            <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 p-3 text-xs text-rose-200">
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 p-3 text-xs text-rose-200 leading-relaxed text-left">
               {authError}
             </div>
           )}
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            className="w-full min-h-[48px] rounded-2xl brand-gradient text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shadow-lg"
-          >
-            <LogIn className="w-4 h-4" />
-            Sign in with Google
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              className="w-full min-h-[48px] rounded-2xl brand-gradient text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+            >
+              <LogIn className="w-4 h-4" />
+              Sign in with Google
+            </button>
+            {!isNativeApp && (
+              <button
+                type="button"
+                onClick={handleRedirectSignIn}
+                className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 text-xs font-medium text-white/75 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                Popup blocked? Try Redirect Sign-In
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => onNavigate('app')}

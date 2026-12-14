@@ -198,10 +198,11 @@ export const MarketingWebsite: React.FC<MarketingWebsiteProps> = ({
               </div>
 
               {downloadFeedback && (
-                <div className="rounded-2xl bg-[#180E29] border border-[#FF4593]/40 p-4 text-xs text-white/85 max-w-xl">
+                <div className="rounded-2xl bg-[#180E29] border border-[#FF4593]/40 p-4 text-xs text-white/85 max-w-xl leading-relaxed">
                   Downloading <span className="font-semibold">PromptZone-v{releaseConfig.currentVersion}.apk</span>.
-                  Once downloaded, open the file on Android and allow installation from your browser
-                  to install PromptZone.
+                  Open the file after download and tap <strong>Install</strong>. If Android Play
+                  Protect shows a notice for this new release, tap{' '}
+                  <strong>More details → Install anyway</strong>.
                 </div>
               )}
 

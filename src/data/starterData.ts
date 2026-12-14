@@ -133,7 +133,7 @@ export const DEFAULT_RELEASE_CONFIG: AppReleaseConfig = {
   currentVersion: APP_VERSION,
   versionCode: APP_VERSION_CODE,
   apkDownloadUrl: '/downloads/PromptZone-v1.0.0.apk',
-  apkSizeLabel: '12.4 MB',
+  apkSizeLabel: '9.8 MB',
   releaseNotes: 'Initial PromptZone release with curated Image & Video prompts, Saved Library, and live update checker.',
   forceUpdate: false,
   updateMode: 'apk',
