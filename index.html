@@ -14,6 +14,61 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        if (typeof globalThis === 'undefined') {
+          window.globalThis = window;
+        }
+        if (typeof Object.hasOwn !== 'function') {
+          Object.hasOwn = function (obj, prop) {
+            return obj != null && Object.prototype.hasOwnProperty.call(obj, prop);
+          };
+        }
+        if (!Array.prototype.at) {
+          Array.prototype.at = function (n) {
+            var i = Math.trunc(n) || 0;
+            if (i < 0) i += this.length;
+            return i < 0 || i >= this.length ? undefined : this[i];
+          };
+        }
+        if (!String.prototype.replaceAll) {
+          String.prototype.replaceAll = function (search, replacement) {
+            return this.split(search).join(replacement);
+          };
+        }
+
+        function showBootError(reason) {
+          var root = document.getElementById('root');
+          if (!root || root.getAttribute('data-mounted') === '1') return;
+          root.innerHTML =
+            '<div style="min-height:100vh;background:#090412;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;">' +
+            '<div style="max-width:420px;width:100%;background:#180E29;border:1px solid rgba(255,255,255,0.14);border-radius:20px;padding:22px;text-align:center;">' +
+            '<h2 style="margin:0 0 8px;font-size:18px;">PromptZone Loading Issue</h2>' +
+            '<p style="margin:0 0 14px;font-size:13px;color:rgba(255,255,255,0.72);word-break:break-word;">' +
+            String(reason || 'Please check your connection or update Android System WebView.') +
+            '</p>' +
+            '<button onclick="window.location.reload()" style="background:linear-gradient(90deg,#FF9E2C,#FF4593);color:#fff;border:none;border-radius:12px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;">Reload App</button>' +
+            '</div></div>';
+        }
+
+        window.addEventListener('error', function (e) {
+          var msg = (e && (e.message || (e.error && e.error.message))) || 'Script error';
+          showBootError(msg);
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          var root = document.getElementById('root');
+          if (root && root.getAttribute('data-mounted') === '1') return;
+          var r = e && e.reason;
+          showBootError((r && r.message) || r || 'Startup promise error');
+        });
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && !root.firstChild) {
+            showBootError('App failed to start on this WebView. Please update Android System WebView from Play Store or tap Reload.');
+          }
+        }, 6000);
+      })();
+    </script>
   </head>
   <body class="bg-[#090412] text-white antialiased selection:bg-[#FF4593]/30 selection:text-white">
     <div id="root"></div>

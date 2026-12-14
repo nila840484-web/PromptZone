@@ -31,6 +31,10 @@ export function subscribePrompts(
   onData: (prompts: PromptItem[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
   const path = 'prompts';
   const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(120));
   return onSnapshot(
@@ -77,6 +81,10 @@ export function subscribeCategories(
   onData: (categories: CategoryItem[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
   const path = 'categories';
   const q = query(collection(db, path), orderBy('order', 'asc'), limit(40));
   return onSnapshot(
@@ -110,6 +118,10 @@ export function subscribeReleaseConfig(
   onData: (config: AppReleaseConfig | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    onData(null);
+    return () => {};
+  }
   const path = 'appConfig/release';
   const ref = doc(db, 'appConfig', 'release');
   return onSnapshot(

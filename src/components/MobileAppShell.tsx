@@ -67,7 +67,11 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   const [selectedPrompt, setSelectedPrompt] = useState<PromptItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [updateAlertsEnabled, setUpdateAlertsEnabled] = useState(() => {
-    return localStorage.getItem('pz_update_alerts') !== 'false';
+    try {
+      return localStorage.getItem('pz_update_alerts') !== 'false';
+    } catch {
+      return true;
+    }
   });
   const [infoModal, setInfoModal] = useState<'about' | 'privacy' | 'help' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -718,7 +722,11 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                     onClick={() => {
                       const next = !updateAlertsEnabled;
                       setUpdateAlertsEnabled(next);
-                      localStorage.setItem('pz_update_alerts', String(next));
+                      try {
+                        localStorage.setItem('pz_update_alerts', String(next));
+                      } catch {
+                        // Ignore storage errors
+                      }
                       showToast(next ? 'Update alerts enabled' : 'Update alerts paused');
                     }}
                     className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer ${

@@ -24,12 +24,14 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies and build web bundle
+      - name: Install dependencies and build web bundles
         run: |
           npm install --legacy-peer-deps
           npm install @capacitor/android@^9.2.0 --no-save --legacy-peer-deps
           npm run build
+          npm run build:admin
           rm -rf dist/assets/aistudio
+          rm -rf admin-dist/assets/aistudio
 
       - name: Add Android platform and sync Capacitor
         run: |
@@ -85,6 +87,9 @@ jobs:
           if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
+          if [ -f "app/build.gradle" ]; then
+            sed -i 's/minifyEnabled true/minifyEnabled false/g' app/build.gradle
+          fi
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
@@ -126,3 +131,9 @@ jobs:
         with:
           name: InfinityFree-Website-Dist
           path: dist/
+
+      - name: Upload Separate Admin Website Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: PromptZone-Admin-Website
+          path: admin-dist/

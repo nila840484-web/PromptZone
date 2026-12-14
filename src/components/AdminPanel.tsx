@@ -4,6 +4,7 @@ import { browserPopupRedirectResolver, signInWithPopup, signOut, type User } fro
 import {
   ArrowLeft,
   Check,
+  Copy,
   Database,
   Edit3,
   FolderPlus,
@@ -45,6 +46,7 @@ import type {
 import { SmartImage } from './SmartImage';
 
 interface AdminPanelProps {
+  standaloneMode?: boolean;
   user: User | null;
   prompts: PromptItem[];
   categories: CategoryItem[];
@@ -57,6 +59,7 @@ interface AdminPanelProps {
 type AdminTab = 'prompts' | 'categories' | 'updates' | 'deploy';
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
+  standaloneMode = false,
   user,
   prompts,
   categories,
@@ -68,6 +71,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [tab, setTab] = useState<AdminTab>('prompts');
   const [authError, setAuthError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Prompt Form State
@@ -110,7 +114,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setRForce(releaseConfig.forceUpdate);
   }, [releaseConfig]);
 
-  const isNativeApp = Capacitor.isNativePlatform();
+  const isNativeApp = (() => {
+    try {
+      return Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
+  })();
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   const isAuthorizedAdmin =
@@ -122,13 +132,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     window.setTimeout(() => setStatusMsg((c) => (c === msg ? null : c)), 3500);
   };
 
+  const copyHostname = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.hostname);
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
   const formatAuthError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err);
     if (raw.includes('auth/unauthorized-domain')) {
-      return `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+      return `Domain "${window.location.hostname}" is not authorized in Firebase Auth yet. Copy the domain below and add it in Firebase Console → Authentication → Settings → Authorized domains.`;
     }
     if (raw.includes('auth/popup-blocked')) {
-      return 'Popup was blocked by your browser. If you are inside AI Studio preview on mobile, tap "Open Admin in New Tab" below and sign in there.';
+      return 'Popup was blocked by your browser. Please allow popups or tap "Open Admin in Full Browser Tab" below.';
     }
     if (raw.includes('auth/popup-closed-by-user')) {
       return 'Sign-in window was closed before completing login. Please try again.';
@@ -138,9 +158,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    if (!auth) {
+      setAuthError('Firebase Auth could not initialize in this browser.');
+      return;
+    }
     if (isNativeApp) {
       setAuthError(
-        'Google Sign-In cannot open inside an Android APK WebView. Please open your website /admin page in Chrome to manage prompts.'
+        'Google Sign-In cannot open inside the Android APK WebView. Please open your Admin Website in Chrome to manage prompts.'
       );
       return;
     }
@@ -328,17 +352,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </a>
             )}
           </div>
-          <p className="text-[11px] text-white/45 leading-relaxed">
-            Make sure <span className="font-mono text-white/65">{window.location.hostname}</span> is
-            listed in Firebase Console → Authentication → Authorized domains.
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('app')}
-            className="text-xs text-white/60 hover:text-white cursor-pointer"
-          >
-            Back to PromptZone App
-          </button>
+          <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3 text-left space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-white/55">Current Host Domain</span>
+              <button
+                type="button"
+                onClick={copyHostname}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#FF9E2C] hover:text-white cursor-pointer"
+              >
+                {copiedDomain ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copiedDomain ? 'Copied' : 'Copy Domain'}
+              </button>
+            </div>
+            <p className="font-mono text-xs text-white/85 break-all">{window.location.hostname}</p>
+            <p className="text-[11px] text-white/45 leading-relaxed">
+              Add this domain in Firebase Console → Authentication → Settings → Authorized domains if
+              you host this Admin panel on a custom site.
+            </p>
+          </div>
+          {!standaloneMode && (
+            <button
+              type="button"
+              onClick={() => onNavigate('app')}
+              className="text-xs text-white/60 hover:text-white cursor-pointer"
+            >
+              Back to PromptZone App
+            </button>
+          )}
         </div>
       </div>
     );
@@ -363,18 +403,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="flex flex-col gap-2.5">
             <button
               type="button"
-              onClick={() => signOut(auth)}
+              onClick={() => auth && signOut(auth)}
               className="w-full min-h-[44px] rounded-xl bg-white/10 text-sm font-medium text-white hover:bg-white/15 cursor-pointer"
             >
               Sign Out & Switch Account
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('app')}
-              className="text-xs text-white/60 hover:text-white cursor-pointer py-2"
-            >
-              Return to App
-            </button>
+            {!standaloneMode && (
+              <button
+                type="button"
+                onClick={() => onNavigate('app')}
+                className="text-xs text-white/60 hover:text-white cursor-pointer py-2"
+              >
+                Return to App
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -387,14 +429,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       <header className="sticky top-0 z-30 bg-[#090412]/90 backdrop-blur-xl border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('app')}
-              className="min-h-[40px] min-w-[40px] rounded-xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white cursor-pointer"
-              aria-label="Back to app"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
+            {!standaloneMode && (
+              <button
+                type="button"
+                onClick={() => onNavigate('app')}
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white cursor-pointer"
+                aria-label="Back to app"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
             <div>
               <h1 className="text-base sm:text-lg font-bold font-display flex items-center gap-2">
                 {APP_NAME} Admin
@@ -407,16 +451,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {!standaloneMode && (
+              <button
+                type="button"
+                onClick={() => onNavigate('landing')}
+                className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-white/5 text-xs font-medium text-white/80 hover:text-white cursor-pointer"
+              >
+                Website
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onNavigate('landing')}
-              className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-white/5 text-xs font-medium text-white/80 hover:text-white cursor-pointer"
-            >
-              Website
-            </button>
-            <button
-              type="button"
-              onClick={() => signOut(auth)}
+              onClick={() => auth && signOut(auth)}
               className="px-3.5 py-2 rounded-xl bg-white/10 text-xs font-medium text-white hover:bg-white/15 flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -746,8 +792,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await removePrompt(item.id);
-                          notify('Prompt deleted');
+                          try {
+                            await removePrompt(item.id);
+                            notify('Prompt deleted');
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Failed to delete prompt');
+                          }
                         }}
                         aria-label="Delete prompt"
                         className="min-h-[38px] min-w-[38px] rounded-xl bg-rose-500/10 hover:bg-rose-500/20 flex items-center justify-center text-rose-300 cursor-pointer"
@@ -831,8 +881,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      await removeCategory(cat.id);
-                      notify('Category deleted');
+                      try {
+                        await removeCategory(cat.id);
+                        notify('Category deleted');
+                      } catch (err) {
+                        notify(err instanceof Error ? err.message : 'Failed to delete category');
+                      }
                     }}
                     className="min-h-[38px] min-w-[38px] rounded-xl bg-rose-500/10 hover:bg-rose-500/20 flex items-center justify-center text-rose-300 cursor-pointer"
                   >
@@ -952,13 +1006,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 >
                   Save & Push Update Notice
                 </button>
-                <button
-                  type="button"
-                  onClick={onSimulateUpdateInApp}
-                  className="px-5 min-h-[46px] rounded-xl bg-white/10 text-sm font-medium text-white hover:bg-white/15 cursor-pointer"
-                >
-                  Test Update Popup Now
-                </button>
+                {!standaloneMode && (
+                  <button
+                    type="button"
+                    onClick={onSimulateUpdateInApp}
+                    className="px-5 min-h-[46px] rounded-xl bg-white/10 text-sm font-medium text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    Test Update Popup Now
+                  </button>
+                )}
               </div>
             </form>
 
@@ -967,7 +1023,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <ul className="space-y-3 text-xs text-white/75 leading-relaxed">
                 <li>
                   <strong className="text-white">1. New Prompts:</strong> Adding or editing prompts
-                  here updates every user&apos;s phone instantly—no app update required.
+                  here updates every user&apos;s phone and website instantly—no app update required.
                 </li>
                 <li>
                   <strong className="text-white">2. New App Features (OTA / Hosted):</strong> If
@@ -987,52 +1043,66 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
         {/* TAB 4: DEPLOY GUIDE */}
         {tab === 'deploy' && (
-          <div className="grid md:grid-cols-2 gap-6">
+          <div className="grid md:grid-cols-3 gap-6">
             <div className="rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
               <h2 className="text-lg font-bold font-display">
-                1. Build Android APK on Phone via GitHub Actions
+                1. Build APK & Sites via GitHub Actions
               </h2>
               <ol className="space-y-2.5 text-xs text-white/75 leading-relaxed list-decimal list-inside">
                 <li>
-                  Push this entire repository to your GitHub repository (branch{' '}
-                  <code className="text-[#FF9E2C]">main</code>).
+                  Sync changes to GitHub (<code className="text-[#FF9E2C]">main</code> branch).
                 </li>
                 <li>
                   Open the <strong>Actions</strong> tab in GitHub on your phone browser.
                 </li>
                 <li>
-                  The included workflow{' '}
-                  <code className="text-[#FF9E2C]">.github/workflows/build-apk.yml</code> runs
-                  automatically and builds both <strong>PromptZone-APK</strong> and{' '}
-                  <strong>InfinityFree-Website-Dist</strong>.
+                  Wait for <code className="text-[#FF9E2C]">build-apk.yml</code> to finish—it builds
+                  3 bundles: <strong>PromptZone-Release-APK</strong>,{' '}
+                  <strong>InfinityFree-Website-Dist</strong>, and{' '}
+                  <strong>PromptZone-Admin-Website</strong>.
                 </li>
                 <li>
-                  Download <strong>PromptZone-APK</strong> (`app-debug.apk`) and rename it to{' '}
-                  <code className="text-[#FF9E2C]">PromptZone-v1.0.0.apk</code>.
+                  Download <strong>PromptZone-Release-APK</strong> (
+                  <code className="text-[#FF9E2C]">PromptZone-v1.0.0.apk</code>).
                 </li>
               </ol>
             </div>
 
             <div className="rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
               <h2 className="text-lg font-bold font-display">
-                2. Host Website & APK on InfinityFree
+                2. Host Public Website + APK on InfinityFree
               </h2>
               <ol className="space-y-2.5 text-xs text-white/75 leading-relaxed list-decimal list-inside">
                 <li>
-                  Extract the <strong>InfinityFree-Website-Dist</strong> artifact (or your local{' '}
-                  <code className="text-[#FF9E2C]">dist/</code> folder).
+                  Extract <strong>InfinityFree-Website-Dist</strong> and upload everything into
+                  InfinityFree&apos;s <code className="text-[#FF9E2C]">htdocs/</code> folder.
                 </li>
                 <li>
-                  Upload all files (including <code className="text-[#FF9E2C]">.htaccess</code>)
-                  into InfinityFree&apos;s <code className="text-[#FF9E2C]">htdocs/</code> folder.
-                </li>
-                <li>
-                  Create <code className="text-[#FF9E2C]">htdocs/downloads/</code> and upload your{' '}
+                  Create <code className="text-[#FF9E2C]">htdocs/downloads/</code> and upload{' '}
                   <code className="text-[#FF9E2C]">PromptZone-v1.0.0.apk</code> inside it.
                 </li>
                 <li>
-                  Add your InfinityFree domain to Firebase Console → Authentication → Settings →
-                  Authorized Domains so Google Admin login works on your custom domain.
+                  Users on your InfinityFree website tap <strong>Download APK</strong> to install the
+                  Android app.
+                </li>
+              </ol>
+            </div>
+
+            <div className="rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <h2 className="text-lg font-bold font-display">
+                3. Host Separate Admin Website
+              </h2>
+              <ol className="space-y-2.5 text-xs text-white/75 leading-relaxed list-decimal list-inside">
+                <li>
+                  Extract <strong>PromptZone-Admin-Website</strong> from GitHub Actions.
+                </li>
+                <li>
+                  Upload it to a separate host: e.g. <strong>Netlify Drop</strong>, a second
+                  InfinityFree subdomain, or Cloudflare Pages.
+                </li>
+                <li>
+                  Add that Admin Website domain in Firebase Console → Authentication → Settings →
+                  Authorized domains, then sign in with <code className="text-[#FF9E2C]">{ADMIN_EMAIL}</code>.
                 </li>
               </ol>
             </div>

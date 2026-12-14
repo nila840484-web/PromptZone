@@ -28,6 +28,10 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: 'chrome75',
+      cssTarget: 'chrome75',
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

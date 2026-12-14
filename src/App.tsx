@@ -29,8 +29,16 @@ function resolveInitialRoute(isNative: boolean): AppRoute {
   return 'landing';
 }
 
+function detectNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
 function PromptZoneRoot() {
-  const isNativeApp = Capacitor.isNativePlatform();
+  const isNativeApp = detectNativePlatform();
   const [route, setRoute] = useState<AppRoute>(() => resolveInitialRoute(isNativeApp));
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -54,11 +62,26 @@ function PromptZoneRoot() {
   // Startup connection check & Auth Readiness Gate
   useEffect(() => {
     testConnection();
-    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
+    if (!auth) {
       setAuthReady(true);
-    });
-    return unsubAuth;
+      return;
+    }
+    try {
+      const unsubAuth = onAuthStateChanged(
+        auth,
+        (currentUser) => {
+          setUser(currentUser);
+          setAuthReady(true);
+        },
+        () => {
+          setAuthReady(true);
+        }
+      );
+      return unsubAuth;
+    } catch {
+      setAuthReady(true);
+      return undefined;
+    }
   }, []);
 
   // Live Firestore subscriptions after auth readiness
