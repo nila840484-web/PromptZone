@@ -167,7 +167,10 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
                 src={prompt.videoUrl}
                 poster={prompt.imageUrl}
                 controls
+                controlsList="nodownload"
+                preload="metadata"
                 playsInline
+                onContextMenu={(e) => e.preventDefault()}
                 className="w-full max-h-[440px] object-contain"
               />
             ) : (
