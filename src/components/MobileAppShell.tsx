@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpDown,
@@ -46,6 +46,13 @@ function getTimeGreeting(): string {
   return 'Good evening';
 }
 
+function getResponsiveColumns(): number {
+  if (typeof window === 'undefined') return 2;
+  if (window.innerWidth >= 1024) return 4;
+  if (window.innerWidth >= 768) return 3;
+  return 2;
+}
+
 export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   prompts,
   categories,
@@ -75,6 +82,13 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   });
   const [infoModal, setInfoModal] = useState<'about' | 'privacy' | 'help' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [columnCount, setColumnCount] = useState<number>(() => getResponsiveColumns());
+
+  useEffect(() => {
+    const onResize = () => setColumnCount(getResponsiveColumns());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -164,37 +178,17 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   };
 
   const renderFeedHeader = (mode: 'image' | 'video') => (
-    <header className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-xs text-white/60">{getTimeGreeting()}</p>
-          <h1 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-white">
-            {mode === 'image' ? 'Find your next ' : 'Explore video '}
-            <span className="brand-gradient-text">prompt</span>
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => showToast(`Synced ${activeTypePrompts.length} ${mode} prompts`)}
-            aria-label="Refresh feed"
-            className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open menu"
-            className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-        </div>
+    <header className="space-y-3.5">
+      <div>
+        <p className="text-[11px] font-medium text-white/55">{getTimeGreeting()}</p>
+        <h1 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-white">
+          {mode === 'image' ? 'Find your next ' : 'Explore video '}
+          <span className="brand-gradient-text">prompt</span>
+        </h1>
       </div>
 
       {/* Search Bar */}
-      <div className="flex items-center gap-2 rounded-2xl bg-[#180E29] border border-white/10 px-3.5 py-2 focus-within:border-[#FF4593]/60 transition-colors">
+      <div className="flex items-center gap-2 rounded-2xl bg-[#180E29] border border-white/10 px-3 py-1.5 focus-within:border-[#FF4593]/60 transition-colors">
         <Sparkles className="w-4 h-4 text-[#FF9E2C] shrink-0" />
         <input
           type="text"
@@ -205,14 +199,14 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               ? 'Search prompts... portrait, snow, golden hour'
               : 'Search video prompts... 3D story, car, motion'
           }
-          className="w-full bg-transparent text-sm text-white placeholder:text-white/40 focus:outline-none py-1.5"
+          className="w-full bg-transparent text-sm text-white placeholder:text-white/40 focus:outline-none py-1.5 min-w-0"
         />
         {searchQuery && (
           <button
             type="button"
             onClick={() => setSearchQuery('')}
             aria-label="Clear search"
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center text-white/50 hover:text-white cursor-pointer"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center text-white/50 hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -221,19 +215,20 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           type="button"
           onClick={() => setOnlyWithRef((v) => !v)}
           title="Filter prompts requiring reference photo/video"
-          className={`min-h-[38px] px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+          className={`min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             onlyWithRef
               ? 'brand-gradient text-white'
-              : 'bg-white/5 text-white/70 hover:bg-white/10'
+              : 'bg-white/5 text-white/75 hover:bg-white/10'
           }`}
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span className="sm:hidden">Ref</span>
           <span className="hidden sm:inline">Ref Only</span>
         </button>
       </div>
 
       {/* Circular Story-Style Category Scroller */}
-      <div className="flex items-start gap-4 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex items-start gap-3.5 overflow-x-auto no-scrollbar pb-1">
         <button
           type="button"
           onClick={() => {
@@ -243,18 +238,18 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
         >
           <div
-            className={`w-16 h-16 rounded-full p-[2.5px] transition-transform group-active:scale-95 ${
+            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2px] transition-transform group-active:scale-95 ${
               selectedCategory === 'all' && !onlyWithRef
-                ? 'brand-gradient'
+                ? 'brand-gradient shadow-md shadow-[#FF4593]/25'
                 : 'bg-white/15'
             }`}
           >
             <div className="w-full h-full rounded-full bg-[#180E29] flex items-center justify-center">
-              <LayoutGrid className="w-6 h-6 text-white" />
+              <LayoutGrid className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
             </div>
           </div>
-          <span className="text-xs font-medium text-white">All</span>
-          <span className="text-[11px] text-white/45 font-mono tabular-nums -mt-1">
+          <span className="text-[11px] sm:text-xs font-medium text-white">All</span>
+          <span className="text-[10px] sm:text-[11px] text-white/45 font-mono tabular-nums -mt-1">
             {activeTypePrompts.length}
           </span>
         </button>
@@ -268,8 +263,10 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
         >
           <div
-            className={`w-16 h-16 rounded-full p-[2.5px] transition-transform group-active:scale-95 ${
-              selectedCategory === 'with-ref' ? 'brand-gradient' : 'bg-white/15'
+            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2px] transition-transform group-active:scale-95 ${
+              selectedCategory === 'with-ref'
+                ? 'brand-gradient shadow-md shadow-[#FF4593]/25'
+                : 'bg-white/15'
             }`}
           >
             <div className="w-full h-full rounded-full overflow-hidden bg-[#180E29]">
@@ -280,8 +277,8 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               />
             </div>
           </div>
-          <span className="text-xs font-medium text-white/85 whitespace-nowrap">With Ref</span>
-          <span className="text-[11px] text-white/45 font-mono tabular-nums -mt-1">
+          <span className="text-[11px] sm:text-xs font-medium text-white/85 whitespace-nowrap">With Ref</span>
+          <span className="text-[10px] sm:text-[11px] text-white/45 font-mono tabular-nums -mt-1">
             {activeTypePrompts.filter((p) => p.hasReference).length}
           </span>
         </button>
@@ -305,8 +302,8 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
             >
               <div
-                className={`w-16 h-16 rounded-full p-[2.5px] transition-transform group-active:scale-95 ${
-                  active ? 'brand-gradient' : 'bg-white/15'
+                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2px] transition-transform group-active:scale-95 ${
+                  active ? 'brand-gradient shadow-md shadow-[#FF4593]/25' : 'bg-white/15'
                 }`}
               >
                 <div className="w-full h-full rounded-full overflow-hidden bg-[#180E29]">
@@ -317,10 +314,10 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                   />
                 </div>
               </div>
-              <span className="text-xs font-medium text-white/85 whitespace-nowrap max-w-[72px] truncate">
+              <span className="text-[11px] sm:text-xs font-medium text-white/85 whitespace-nowrap max-w-[68px] truncate">
                 {cat.name}
               </span>
-              <span className="text-[11px] text-white/45 font-mono tabular-nums -mt-1">
+              <span className="text-[10px] sm:text-[11px] text-white/45 font-mono tabular-nums -mt-1">
                 {count}
               </span>
             </button>
@@ -369,104 +366,149 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       );
     }
 
+    const columns: PromptItem[][] = Array.from({ length: columnCount }, () => []);
+    items.forEach((item, index) => {
+      columns[index % columnCount].push(item);
+    });
+
     return (
-      <div className="columns-2 md:columns-3 lg:columns-4 gap-3.5 space-y-3.5">
-        {items.map((item) => {
-          const saved = savedIds.includes(item.id);
-          return (
-            <article
-              key={item.id}
-              onClick={() => setSelectedPrompt(item)}
-              className="break-inside-avoid rounded-2xl overflow-hidden bg-[#180E29] border border-white/10 hover:border-[#FF4593]/45 transition-all cursor-pointer group shadow-lg"
-            >
-              <div className="relative overflow-hidden bg-[#0E071B]">
-                <SmartImage
-                  src={item.imageUrl}
-                  alt={item.title}
-                  className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
-                    item.aspectRatio === '9:16'
-                      ? 'aspect-[9/14]'
-                      : item.aspectRatio === '1:1'
-                      ? 'aspect-square'
-                      : 'aspect-[3/4]'
-                  }`}
-                />
+      <div className="flex gap-3 sm:gap-4 items-start">
+        {columns.map((colItems, colIdx) => (
+          <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
+            {colItems.map((item) => {
+              const saved = savedIds.includes(item.id);
+              return (
+                <article
+                  key={item.id}
+                  onClick={() => setSelectedPrompt(item)}
+                  className="rounded-2xl overflow-hidden bg-[#180E29] border border-white/10 hover:border-[#FF4593]/45 active:scale-[0.985] transition-all cursor-pointer group shadow-lg"
+                >
+                  <div className="relative overflow-hidden bg-[#0E071B]">
+                    <SmartImage
+                      src={item.imageUrl}
+                      alt={item.title}
+                      className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                        item.aspectRatio === '9:16'
+                          ? 'aspect-[9/14]'
+                          : item.aspectRatio === '1:1'
+                          ? 'aspect-square'
+                          : 'aspect-[3/4]'
+                      }`}
+                    />
 
-                {/* Top Overlay Controls */}
-                <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
-                  {item.type === 'video' ? (
-                    <span className="px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
-                      <Clapperboard className="w-3 h-3 text-[#FF4593]" />
-                      VIDEO
-                    </span>
-                  ) : (
-                    <span />
-                  )}
+                    {/* Top Overlay Controls */}
+                    <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
+                      {item.type === 'video' ? (
+                        <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
+                          <Clapperboard className="w-3 h-3 text-[#FF4593]" />
+                          VIDEO
+                        </span>
+                      ) : (
+                        <span />
+                      )}
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleSave(item.id);
-                      showToast(saved ? 'Removed from Saved' : 'Saved to your library');
-                    }}
-                    aria-label={saved ? 'Unsave prompt' : 'Save prompt'}
-                    className={`pointer-events-auto min-h-[36px] min-w-[36px] rounded-xl backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
-                      saved
-                        ? 'bg-[#FF4593] text-white'
-                        : 'bg-black/55 text-white/90 hover:bg-black/75'
-                    }`}
-                  >
-                    <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
-                  </button>
-                </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleSave(item.id);
+                          showToast(saved ? 'Removed from Saved' : 'Saved to your library');
+                        }}
+                        aria-label={saved ? 'Unsave prompt' : 'Save prompt'}
+                        className={`pointer-events-auto min-h-[34px] min-w-[34px] rounded-xl backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
+                          saved
+                            ? 'bg-[#FF4593] text-white'
+                            : 'bg-black/55 text-white/90 hover:bg-black/75'
+                        }`}
+                      >
+                        <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
 
-                {/* Video Play Center Icon */}
-                {item.type === 'video' && (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white">
-                      <Play className="w-5 h-5 fill-current ml-0.5" />
+                    {/* Video Play Center Icon */}
+                    {item.type === 'video' && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="w-10 h-10 rounded-full bg-black/50 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white">
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Bottom Gradient Scrim on Image */}
+                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 via-black/25 to-transparent pointer-events-none" />
+                  </div>
+
+                  {/* Clean Card Footer */}
+                  <div className="p-2.5 sm:p-3 space-y-1">
+                    <h3 className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
+                      {item.title}
+                    </h3>
+                    <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-white/55 truncate">
+                      <span className="truncate">{item.category}</span>
+                      {item.duration && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="shrink-0">{item.duration}</span>
+                        </>
+                      )}
+                      {item.hasReference && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#FF9E2C] font-medium shrink-0">
+                            REF{item.referenceCount > 1 ? ` x${item.referenceCount}` : ''}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
-                )}
-
-                {/* Bottom Gradient Scrim on Image */}
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 via-black/30 to-transparent pointer-events-none" />
-              </div>
-
-              {/* Clean Card Footer */}
-              <div className="p-3 space-y-1">
-                <h3 className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
-                  {item.title}
-                </h3>
-                <div className="flex items-center gap-1.5 text-[11px] text-white/55">
-                  <span>{item.category}</span>
-                  {item.duration && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.duration}</span>
-                    </>
-                  )}
-                  {item.hasReference && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#FF9E2C]">
-                        REF{item.referenceCount > 1 ? ` x${item.referenceCount}` : ''}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </article>
-          );
-        })}
+                </article>
+              );
+            })}
+          </div>
+        ))}
       </div>
     );
   };
 
   return (
-    <div className="min-h-screen bg-[#090412] text-white pb-24">
-      <div className="max-w-6xl mx-auto px-4 pt-5 space-y-5">
+    <div className="min-h-screen bg-[#090412] text-white pb-28">
+      {/* Unified Sticky Safe-Area Top App Bar */}
+      <div className="sticky top-0 z-30 bg-[#090412]/90 backdrop-blur-xl border-b border-white/[0.06] pt-safe">
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={APP_ICON_URL}
+              alt={APP_NAME}
+              className="w-8 h-8 rounded-xl object-cover border border-white/15 shrink-0"
+            />
+            <span className="text-base sm:text-lg font-bold font-display tracking-tight text-white truncate">
+              Prompt<span className="brand-gradient-text">Zone</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {(activeTab === 'image' || activeTab === 'video') && (
+              <button
+                type="button"
+                onClick={() => showToast(`Synced ${activeTypePrompts.length} ${activeTab} prompts`)}
+                aria-label="Refresh feed"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-4 pt-4 space-y-4">
         {/* IMAGE & VIDEO FEEDS */}
         {(activeTab === 'image' || activeTab === 'video') && (
           <>
@@ -477,24 +519,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
         {/* SAVED TAB */}
         {activeTab === 'saved' && (
-          <div className="space-y-5">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5">
-                <img src={APP_ICON_URL} alt={APP_NAME} className="w-9 h-9 rounded-xl object-cover" />
-                <span className="text-lg font-bold font-display">
-                  Prompt<span className="brand-gradient-text">Zone</span>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                aria-label="Open menu"
-                className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white cursor-pointer"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-            </div>
-
+          <div className="space-y-4">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold font-display">
                 Saved <span className="brand-gradient-text">Prompts</span>
@@ -572,22 +597,12 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
         {/* MORE TAB */}
         {activeTab === 'more' && (
-          <div className="space-y-6 max-w-2xl mx-auto">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-bold font-display">
-                  Your <span className="brand-gradient-text">space</span>
-                </h1>
-                <p className="text-xs text-white/60 mt-0.5">Tools, updates, preferences and admin</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                aria-label="Open menu"
-                className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white cursor-pointer"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
+          <div className="space-y-5 max-w-2xl mx-auto">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold font-display">
+                Your <span className="brand-gradient-text">space</span>
+              </h1>
+              <p className="text-xs text-white/60 mt-0.5">Tools, updates, and preferences</p>
             </div>
 
             {/* Brand Summary Banner */}
@@ -669,7 +684,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                   </div>
                 </button>
 
-                {!isNativeApp && (
+                {!isNativeApp ? (
                   <button
                     type="button"
                     onClick={() => onNavigate('landing')}
@@ -681,6 +696,20 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                     <div>
                       <p className="text-sm font-semibold text-white">APK Website</p>
                       <p className="text-xs text-white/55">Download page</p>
+                    </div>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('saved')}
+                    className="rounded-2xl bg-[#180E29] border border-white/10 p-4 text-left space-y-2.5 hover:border-[#FF4593]/40 transition-colors cursor-pointer"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center">
+                      <Bookmark className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-white">Saved Prompts</p>
+                      <p className="text-xs text-white/55">{savedIds.length} bookmarked</p>
                     </div>
                   </button>
                 )}
@@ -759,7 +788,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
             {/* About & Admin Access */}
             <section className="space-y-3">
-              <h2 className="text-sm font-semibold font-display text-white">About & Admin</h2>
+              <h2 className="text-sm font-semibold font-display text-white">About</h2>
               <div className="rounded-2xl bg-[#180E29] border border-white/10 divide-y divide-white/10">
                 <button
                   type="button"
@@ -771,19 +800,6 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                       <Shield className="w-4 h-4" />
                     </div>
                     <span className="text-sm font-medium text-white">Privacy Policy</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-white/40" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('admin')}
-                  className="w-full p-4 flex items-center justify-between gap-3 hover:bg-white/5 cursor-pointer text-left"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-violet-500/20 text-violet-300 flex items-center justify-center">
-                      <Sparkles className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-white">Admin Console</span>
                   </div>
                   <ChevronRight className="w-4 h-4 text-white/40" />
                 </button>
@@ -849,7 +865,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
             onClick={() => setDrawerOpen(false)}
             className="flex-1 bg-black/65 backdrop-blur-sm"
           />
-          <aside className="w-80 max-w-[85vw] bg-[#120822] border-l border-white/10 p-5 flex flex-col justify-between overflow-y-auto">
+          <aside className="w-80 max-w-[85vw] bg-[#120822] border-l border-white/10 px-5 pt-safe pb-safe flex flex-col justify-between overflow-y-auto">
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <span className="text-xl font-bold font-display text-white">Menu</span>
@@ -903,7 +919,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               </div>
 
               <div className="space-y-2">
-                <p className="text-[11px] font-semibold text-white/45 tracking-wider">SUPPORT & ADMIN</p>
+                <p className="text-[11px] font-semibold text-white/45 tracking-wider">SUPPORT & INFO</p>
                 <div className="rounded-2xl bg-[#180E29] border border-white/10 divide-y divide-white/10">
                   <button
                     type="button"
@@ -945,20 +961,6 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                     <span className="flex items-center gap-3">
                       <Info className="w-4 h-4 text-sky-400" />
                       About
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-white/40" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerOpen(false);
-                      onNavigate('admin');
-                    }}
-                    className="w-full p-3.5 flex items-center justify-between text-sm font-medium text-white hover:bg-white/5 cursor-pointer"
-                  >
-                    <span className="flex items-center gap-3">
-                      <Shield className="w-4 h-4 text-[#FF9E2C]" />
-                      Admin Panel
                     </span>
                     <ChevronRight className="w-4 h-4 text-white/40" />
                   </button>

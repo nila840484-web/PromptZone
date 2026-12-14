@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminPanel } from './components/AdminPanel';
+import { CinematicSplash } from './components/CinematicSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MarketingWebsite } from './components/MarketingWebsite';
 import { MobileAppShell } from './components/MobileAppShell';
@@ -58,6 +59,7 @@ function PromptZoneRoot() {
 
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [simulatedUpdate, setSimulatedUpdate] = useState(false);
+  const [showSplash, setShowSplash] = useState<boolean>(() => resolveInitialRoute(isNativeApp) === 'app');
 
   // Startup connection check & Auth Readiness Gate
   useEffect(() => {
@@ -158,7 +160,7 @@ function PromptZoneRoot() {
 
   const hasRemoteUpdate = activeRelease.versionCode > APP_VERSION_CODE;
   const showUpdateBanner =
-    route === 'app' && !updateDismissed && (hasRemoteUpdate || simulatedUpdate);
+    route === 'app' && !showSplash && !updateDismissed && (hasRemoteUpdate || simulatedUpdate);
 
   const previewRelease: AppReleaseConfig = simulatedUpdate && !hasRemoteUpdate
     ? {
@@ -220,6 +222,8 @@ function PromptZoneRoot() {
           setSimulatedUpdate(false);
         }}
       />
+
+      <CinematicSplash visible={route === 'app' && showSplash} onFinish={() => setShowSplash(false)} />
     </>
   );
 }

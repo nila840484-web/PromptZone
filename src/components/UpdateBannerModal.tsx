@@ -56,7 +56,7 @@ export const UpdateBannerModal: React.FC<UpdateBannerModalProps> = ({
   return (
     <>
       {/* Top Floating Popup Banner */}
-      <div className="fixed top-3 left-3 right-3 z-50 mx-auto max-w-lg animate-in fade-in slide-in-from-top-3 duration-200">
+      <div className="fixed top-safe left-3 right-3 z-50 mx-auto max-w-lg animate-in fade-in slide-in-from-top-3 duration-200">
         <div className="rounded-2xl bg-[#1D1133]/95 backdrop-blur-xl border border-[#FF4593]/35 shadow-2xl shadow-black/60 p-3.5">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl brand-gradient flex items-center justify-center shrink-0 text-white shadow-md">

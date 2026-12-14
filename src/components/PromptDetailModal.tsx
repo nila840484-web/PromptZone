@@ -121,7 +121,7 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#090412]/95 backdrop-blur-xl overflow-y-auto">
-      <div className="max-w-2xl mx-auto min-h-screen flex flex-col px-4 py-4 pb-10">
+      <div className="max-w-2xl mx-auto min-h-screen flex flex-col px-4 pt-safe pb-safe">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-4 pb-4">
           <button

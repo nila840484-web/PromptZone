@@ -4,6 +4,7 @@ export const APP_VERSION = '1.0.0';
 export const APP_VERSION_CODE = 1;
 export const ADMIN_EMAIL = 'khansrabon441@gmail.com';
 export const APP_ICON_URL = '/src/assets/images/promptzone_app_icon_1797245233415.jpg';
+export const LAUNCH_EMBLEM_URL = '/src/assets/images/promptzone_cinematic_emblem_1797255118875.jpg';
 
 export const BUNDLED_IMAGE_PRESETS = [
   {
