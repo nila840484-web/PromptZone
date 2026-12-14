@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { getRedirectResult, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
+import { browserPopupRedirectResolver, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   ArrowLeft,
   Check,
@@ -111,14 +111,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [releaseConfig]);
 
   const isNativeApp = Capacitor.isNativePlatform();
-
-  useEffect(() => {
-    getRedirectResult(auth).catch((err) => {
-      if (err instanceof Error) {
-        setAuthError(err.message);
-      }
-    });
-  }, []);
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   const isAuthorizedAdmin =
     Boolean(user?.emailVerified) &&
@@ -135,7 +128,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
     }
     if (raw.includes('auth/popup-blocked')) {
-      return 'Popup was blocked by your browser. Tap "Try Redirect Sign-In" below.';
+      return 'Popup was blocked by your browser. If you are inside AI Studio preview on mobile, tap "Open Admin in New Tab" below and sign in there.';
     }
     if (raw.includes('auth/popup-closed-by-user')) {
       return 'Sign-in window was closed before completing login. Please try again.';
@@ -147,31 +140,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setAuthError(null);
     if (isNativeApp) {
       setAuthError(
-        'Google Sign-In is blocked inside Android WebView APKs. Please open your InfinityFree website /admin page in Chrome to manage prompts.'
+        'Google Sign-In cannot open inside an Android APK WebView. Please open your website /admin page in Chrome to manage prompts.'
       );
       return;
     }
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-blocked') || msg.includes('operation-not-supported')) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          setAuthError(formatAuthError(redirectErr));
-          return;
-        }
-      }
-      setAuthError(formatAuthError(err));
-    }
-  };
-
-  const handleRedirectSignIn = async () => {
-    setAuthError(null);
-    try {
-      await signInWithRedirect(auth, googleProvider);
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
     } catch (err) {
       setAuthError(formatAuthError(err));
     }
@@ -343,16 +317,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <LogIn className="w-4 h-4" />
               Sign in with Google
             </button>
-            {!isNativeApp && (
-              <button
-                type="button"
-                onClick={handleRedirectSignIn}
-                className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 text-xs font-medium text-white/75 hover:text-white hover:bg-white/10 cursor-pointer"
+            {!isNativeApp && isInIframe && (
+              <a
+                href={`${window.location.origin}/admin`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[42px] rounded-xl bg-white/5 border border-white/10 text-xs font-medium text-white/80 hover:text-white hover:bg-white/10 flex items-center justify-center"
               >
-                Popup blocked? Try Redirect Sign-In
-              </button>
+                Open Admin in Full Browser Tab
+              </a>
             )}
           </div>
+          <p className="text-[11px] text-white/45 leading-relaxed">
+            Make sure <span className="font-mono text-white/65">{window.location.hostname}</span> is
+            listed in Firebase Console → Authentication → Authorized domains.
+          </p>
           <button
             type="button"
             onClick={() => onNavigate('app')}
