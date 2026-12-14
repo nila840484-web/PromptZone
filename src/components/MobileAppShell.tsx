@@ -805,7 +805,13 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  if (item.id === 'image' || item.id === 'video') {
+                    setSelectedCategory('all');
+                    setOnlyWithRef(false);
+                  }
+                }}
                 className="flex flex-col items-center justify-center gap-1 min-h-[48px] cursor-pointer"
               >
                 <div

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -98,6 +98,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [rNotes, setRNotes] = useState(releaseConfig.releaseNotes);
   const [rMode, setRMode] = useState<UpdateMode>(releaseConfig.updateMode);
   const [rForce, setRForce] = useState(releaseConfig.forceUpdate);
+
+  useEffect(() => {
+    setRVersion(releaseConfig.currentVersion);
+    setRCode(releaseConfig.versionCode);
+    setRUrl(releaseConfig.apkDownloadUrl);
+    setRSize(releaseConfig.apkSizeLabel || '12.4 MB');
+    setRNotes(releaseConfig.releaseNotes);
+    setRMode(releaseConfig.updateMode);
+    setRForce(releaseConfig.forceUpdate);
+  }, [releaseConfig]);
 
   const isAuthorizedAdmin =
     Boolean(user?.emailVerified) &&

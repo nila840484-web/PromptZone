@@ -34,6 +34,9 @@ export const UpdateBannerModal: React.FC<UpdateBannerModalProps> = ({
             const link = document.createElement('a');
             link.href = release.apkDownloadUrl;
             link.download = `PromptZone-v${release.currentVersion}.apk`;
+            if (release.apkDownloadUrl.startsWith('http')) {
+              link.target = '_blank';
+            }
             link.rel = 'noopener noreferrer';
             document.body.appendChild(link);
             link.click();
