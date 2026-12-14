@@ -1,0 +1,994 @@
+import React, { useState } from 'react';
+import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  ArrowLeft,
+  Check,
+  Database,
+  Edit3,
+  FolderPlus,
+  LogIn,
+  LogOut,
+  Plus,
+  Rocket,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+} from 'lucide-react';
+import {
+  ADMIN_EMAIL,
+  APP_ICON_URL,
+  APP_NAME,
+  APP_VERSION,
+  APP_VERSION_CODE,
+  BUNDLED_IMAGE_PRESETS,
+} from '../constants/appConfig';
+import { auth, googleProvider } from '../firebase';
+import {
+  removeCategory,
+  removePrompt,
+  saveCategory,
+  savePrompt,
+  saveReleaseConfig,
+  seedStarterCatalog,
+} from '../services/firestoreService';
+import type {
+  AppReleaseConfig,
+  AppRoute,
+  AspectRatio,
+  CategoryItem,
+  PromptItem,
+  PromptType,
+  UpdateMode,
+} from '../types/prompt';
+import { SmartImage } from './SmartImage';
+
+interface AdminPanelProps {
+  user: User | null;
+  prompts: PromptItem[];
+  categories: CategoryItem[];
+  releaseConfig: AppReleaseConfig;
+  isUsingFallbackData: boolean;
+  onNavigate: (route: AppRoute) => void;
+  onSimulateUpdateInApp: () => void;
+}
+
+type AdminTab = 'prompts' | 'categories' | 'updates' | 'deploy';
+
+export const AdminPanel: React.FC<AdminPanelProps> = ({
+  user,
+  prompts,
+  categories,
+  releaseConfig,
+  isUsingFallbackData,
+  onNavigate,
+  onSimulateUpdateInApp,
+}) => {
+  const [tab, setTab] = useState<AdminTab>('prompts');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Prompt Form State
+  const [editingPromptId, setEditingPromptId] = useState<string | null>(null);
+  const [pType, setPType] = useState<PromptType>('image');
+  const [pTitle, setPTitle] = useState('');
+  const [pText, setPText] = useState('');
+  const [pCategory, setPCategory] = useState('Portrait');
+  const [pTags, setPTags] = useState('New, Portrait');
+  const [pImageUrl, setPImageUrl] = useState<string>(BUNDLED_IMAGE_PRESETS[0].url);
+  const [pVideoUrl, setPVideoUrl] = useState('');
+  const [pHasRef, setPHasRef] = useState(true);
+  const [pRefCount, setPRefCount] = useState(1);
+  const [pDuration, setPDuration] = useState('');
+  const [pAspectRatio, setPAspectRatio] = useState<AspectRatio>('3:4');
+  const [pTrending, setPTrending] = useState(true);
+  const [pNew, setPNew] = useState(true);
+
+  // Category Form State
+  const [cName, setCName] = useState('');
+  const [cThumb, setCThumb] = useState<string>(BUNDLED_IMAGE_PRESETS[0].url);
+  const [cOrder, setCOrder] = useState(1);
+
+  // Release Config State
+  const [rVersion, setRVersion] = useState(releaseConfig.currentVersion);
+  const [rCode, setRCode] = useState(releaseConfig.versionCode);
+  const [rUrl, setRUrl] = useState(releaseConfig.apkDownloadUrl);
+  const [rSize, setRSize] = useState(releaseConfig.apkSizeLabel || '12.4 MB');
+  const [rNotes, setRNotes] = useState(releaseConfig.releaseNotes);
+  const [rMode, setRMode] = useState<UpdateMode>(releaseConfig.updateMode);
+  const [rForce, setRForce] = useState(releaseConfig.forceUpdate);
+
+  const isAuthorizedAdmin =
+    Boolean(user?.emailVerified) &&
+    user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+
+  const notify = (msg: string) => {
+    setStatusMsg(msg);
+    window.setTimeout(() => setStatusMsg((c) => (c === msg ? null : c)), 3500);
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Sign-in failed');
+    }
+  };
+
+  const resetPromptForm = () => {
+    setEditingPromptId(null);
+    setPType('image');
+    setPTitle('');
+    setPText('');
+    setPCategory(categories[0]?.name || 'Portrait');
+    setPTags('New, Portrait');
+    setPImageUrl(BUNDLED_IMAGE_PRESETS[0].url);
+    setPVideoUrl('');
+    setPHasRef(true);
+    setPRefCount(1);
+    setPDuration('');
+    setPAspectRatio('3:4');
+    setPTrending(true);
+    setPNew(true);
+  };
+
+  const startEditPrompt = (item: PromptItem) => {
+    setEditingPromptId(item.id);
+    setPType(item.type);
+    setPTitle(item.title);
+    setPText(item.promptText);
+    setPCategory(item.category);
+    setPTags(item.tags.join(', '));
+    setPImageUrl(item.imageUrl);
+    setPVideoUrl(item.videoUrl || '');
+    setPHasRef(item.hasReference);
+    setPRefCount(item.referenceCount);
+    setPDuration(item.duration || '');
+    setPAspectRatio(item.aspectRatio);
+    setPTrending(item.isTrending);
+    setPNew(item.isNew);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSavePrompt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pTitle.trim() || pText.trim().length < 10 || !pImageUrl.trim()) {
+      notify('Please enter title, prompt text (min 10 chars), and preview image URL.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await savePrompt(
+        {
+          type: pType,
+          title: pTitle,
+          promptText: pText,
+          category: pCategory,
+          tags: pTags.split(',').map((t) => t.trim()).filter(Boolean),
+          imageUrl: pImageUrl,
+          videoUrl: pVideoUrl || undefined,
+          hasReference: pHasRef,
+          referenceCount: pHasRef ? Math.max(1, pRefCount) : 0,
+          duration: pType === 'video' && pDuration ? pDuration : undefined,
+          aspectRatio: pAspectRatio,
+          savesCount: 0,
+          isTrending: pTrending,
+          isNew: pNew,
+          authorEmail: user?.email || ADMIN_EMAIL,
+        },
+        editingPromptId || undefined
+      );
+      notify(editingPromptId ? 'Prompt updated live!' : 'New prompt published live!');
+      resetPromptForm();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save prompt');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cName.trim() || !cThumb.trim()) {
+      notify('Enter category name and thumbnail URL.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await saveCategory({
+        name: cName.trim(),
+        slug: cName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        thumbnailUrl: cThumb.trim(),
+        order: cOrder,
+      });
+      setCName('');
+      notify('Category saved!');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save category');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishRelease = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d+\.\d+\.\d+$/.test(rVersion.trim())) {
+      notify('Version must follow x.y.z format (e.g., 1.1.0).');
+      return;
+    }
+    setBusy(true);
+    try {
+      await saveReleaseConfig({
+        currentVersion: rVersion.trim(),
+        versionCode: Number(rCode),
+        apkDownloadUrl: rUrl.trim(),
+        apkSizeLabel: rSize.trim(),
+        releaseNotes: rNotes.trim(),
+        forceUpdate: rForce,
+        updateMode: rMode,
+        updatedBy: user?.email || ADMIN_EMAIL,
+      });
+      notify(`Release v${rVersion.trim()} published! Users will see the update banner.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to publish release');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSeedCloud = async () => {
+    setBusy(true);
+    try {
+      await seedStarterCatalog(user?.email || ADMIN_EMAIL);
+      notify('Starter prompts, categories, and v1.0.0 release synced to Firebase!');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to seed catalog');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Unauthenticated Gate
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#090412] text-white flex items-center justify-center p-5">
+        <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-white/10 p-7 space-y-6 text-center shadow-2xl">
+          <img
+            src={APP_ICON_URL}
+            alt={APP_NAME}
+            className="w-16 h-16 rounded-2xl mx-auto object-cover border border-white/15"
+          />
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-bold font-display">
+              {APP_NAME} <span className="brand-gradient-text">Admin</span>
+            </h1>
+            <p className="text-xs text-white/65">
+              Sign in with your authorized Gmail ({ADMIN_EMAIL}) to manage prompts and push app
+              updates.
+            </p>
+          </div>
+          {authError && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 p-3 text-xs text-rose-200">
+              {authError}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            className="w-full min-h-[48px] rounded-2xl brand-gradient text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+          >
+            <LogIn className="w-4 h-4" />
+            Sign in with Google
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('app')}
+            className="text-xs text-white/60 hover:text-white cursor-pointer"
+          >
+            Back to PromptZone App
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Wrong Account Gate
+  if (!isAuthorizedAdmin) {
+    return (
+      <div className="min-h-screen bg-[#090412] text-white flex items-center justify-center p-5">
+        <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-rose-500/30 p-7 space-y-5 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-bold font-display">Access Denied</h2>
+            <p className="text-xs text-white/70">
+              Signed in as <span className="text-white font-medium">{user.email}</span>. Only{' '}
+              <span className="text-[#FF9E2C] font-medium">{ADMIN_EMAIL}</span> has admin
+              permissions.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="w-full min-h-[44px] rounded-xl bg-white/10 text-sm font-medium text-white hover:bg-white/15 cursor-pointer"
+            >
+              Sign Out & Switch Account
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('app')}
+              className="text-xs text-white/60 hover:text-white cursor-pointer py-2"
+            >
+              Return to App
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#090412] text-white pb-16">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 bg-[#090412]/90 backdrop-blur-xl border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('app')}
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-[#180E29] border border-white/10 flex items-center justify-center text-white cursor-pointer"
+              aria-label="Back to app"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div>
+              <h1 className="text-base sm:text-lg font-bold font-display flex items-center gap-2">
+                {APP_NAME} Admin
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              </h1>
+              <p className="text-[11px] text-white/55 truncate max-w-[180px] sm:max-w-none">
+                {user.email}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('landing')}
+              className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-white/5 text-xs font-medium text-white/80 hover:text-white cursor-pointer"
+            >
+              Website
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="px-3.5 py-2 rounded-xl bg-white/10 text-xs font-medium text-white hover:bg-white/15 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {/* Cloud Seed Notice if Firestore is empty */}
+        {isUsingFallbackData && (
+          <div className="rounded-2xl bg-[#1D1133] border border-[#FF9E2C]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Database className="w-5 h-5 text-[#FF9E2C] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Your Firebase catalog is empty
+                </p>
+                <p className="text-xs text-white/70">
+                  Push the 5 starter Image/Video prompts, categories, and v1.0.0 release config to
+                  cloud Firestore in one click.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSeedCloud}
+              className="px-4 py-2.5 rounded-xl brand-gradient text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
+            >
+              Seed Starter Catalog
+            </button>
+          </div>
+        )}
+
+        {statusMsg && (
+          <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/35 px-4 py-3 text-xs font-medium text-emerald-200 flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            {statusMsg}
+          </div>
+        )}
+
+        {/* Admin Navigation Tabs */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          {(
+            [
+              { id: 'prompts', label: 'Prompts Manager', icon: Plus },
+              { id: 'categories', label: 'Categories', icon: FolderPlus },
+              { id: 'updates', label: 'App Updates & APK', icon: Rocket },
+              { id: 'deploy', label: 'APK & InfinityFree Guide', icon: Smartphone },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
+                  tab === item.id
+                    ? 'brand-gradient text-white'
+                    : 'bg-[#180E29] border border-white/10 text-white/75 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* TAB 1: PROMPTS MANAGER */}
+        {tab === 'prompts' && (
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handleSavePrompt}
+              className="lg:col-span-5 rounded-3xl bg-[#140B24] border border-white/10 p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold font-display">
+                  {editingPromptId ? 'Edit Prompt' : 'Add New Prompt'}
+                </h2>
+                {editingPromptId && (
+                  <button
+                    type="button"
+                    onClick={resetPromptForm}
+                    className="text-xs text-white/60 hover:text-white cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {(['image', 'video'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setPType(t);
+                      setPAspectRatio(t === 'video' ? '9:16' : '3:4');
+                    }}
+                    className={`py-2.5 rounded-xl text-xs font-semibold capitalize cursor-pointer ${
+                      pType === t
+                        ? 'brand-gradient text-white'
+                        : 'bg-white/5 text-white/70 hover:bg-white/10'
+                    }`}
+                  >
+                    {t} Prompt
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Title</label>
+                <input
+                  type="text"
+                  required
+                  value={pTitle}
+                  onChange={(e) => setPTitle(e.target.value)}
+                  placeholder="e.g., Sunset Rain Rooftop Portrait"
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Full Prompt Text</label>
+                <textarea
+                  required
+                  rows={4}
+                  value={pText}
+                  onChange={(e) => setPText(e.target.value)}
+                  placeholder="Write the exact AI prompt users will copy..."
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">Category</label>
+                  <input
+                    type="text"
+                    required
+                    value={pCategory}
+                    onChange={(e) => setPCategory(e.target.value)}
+                    list="category-suggestions"
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                  />
+                  <datalist id="category-suggestions">
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.name} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">Aspect Ratio</label>
+                  <select
+                    value={pAspectRatio}
+                    onChange={(e) => setPAspectRatio(e.target.value as AspectRatio)}
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                  >
+                    <option value="3:4">3:4 Portrait</option>
+                    <option value="9:16">9:16 Vertical Reel</option>
+                    <option value="1:1">1:1 Square</option>
+                    <option value="16:9">16:9 Wide</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Preview Image URL (or quick preset)</label>
+                <input
+                  type="text"
+                  required
+                  value={pImageUrl}
+                  onChange={(e) => setPImageUrl(e.target.value)}
+                  placeholder="https://... or /src/assets/images/..."
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF4593]"
+                />
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
+                  {BUNDLED_IMAGE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      onClick={() => setPImageUrl(preset.url)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] whitespace-nowrap cursor-pointer ${
+                        pImageUrl === preset.url
+                          ? 'bg-[#FF4593] text-white'
+                          : 'bg-white/5 text-white/70 hover:bg-white/10'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {pType === 'video' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-white/70">Duration</label>
+                    <input
+                      type="text"
+                      value={pDuration}
+                      onChange={(e) => setPDuration(e.target.value)}
+                      placeholder="10 seconds"
+                      className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-white/70">Video URL (optional)</label>
+                    <input
+                      type="text"
+                      value={pVideoUrl}
+                      onChange={(e) => setPVideoUrl(e.target.value)}
+                      placeholder="https://.../clip.mp4"
+                      className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FF4593]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Tags (comma separated)</label>
+                <input
+                  type="text"
+                  value={pTags}
+                  onChange={(e) => setPTags(e.target.value)}
+                  placeholder="New, Portrait, Moody"
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pHasRef}
+                    onChange={(e) => setPHasRef(e.target.checked)}
+                    className="accent-[#FF4593]"
+                  />
+                  Requires REF
+                </label>
+                {pHasRef && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={pRefCount}
+                    onChange={(e) => setPRefCount(Number(e.target.value))}
+                    className="w-16 rounded-lg bg-[#0D061A] border border-white/10 px-2 py-1 text-xs"
+                  />
+                )}
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pTrending}
+                    onChange={(e) => setPTrending(e.target.checked)}
+                    className="accent-[#FF4593]"
+                  />
+                  Trending
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pNew}
+                    onChange={(e) => setPNew(e.target.checked)}
+                    className="accent-[#FF4593]"
+                  />
+                  New
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[46px] rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'Publishing...' : editingPromptId ? 'Update Prompt' : 'Publish Prompt Live'}
+              </button>
+            </form>
+
+            {/* Prompt List */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold font-display">
+                  Published Prompts ({prompts.length})
+                </h2>
+              </div>
+              <div className="space-y-3">
+                {prompts.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl bg-[#140B24] border border-white/10 p-3.5 flex items-center gap-3.5"
+                  >
+                    <SmartImage
+                      src={item.imageUrl}
+                      alt={item.title}
+                      className="w-16 h-20 rounded-xl object-cover shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 text-[11px] text-white/55">
+                        <span className="capitalize font-semibold text-[#FF9E2C]">{item.type}</span>
+                        <span>·</span>
+                        <span>{item.category}</span>
+                        {item.hasReference && (
+                          <>
+                            <span>·</span>
+                            <span>REF x{item.referenceCount}</span>
+                          </>
+                        )}
+                      </div>
+                      <p className="text-sm font-semibold text-white truncate">{item.title}</p>
+                      <p className="text-xs text-white/60 line-clamp-1">{item.promptText}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEditPrompt(item)}
+                        aria-label="Edit prompt"
+                        className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-white/80 cursor-pointer"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await removePrompt(item.id);
+                          notify('Prompt deleted');
+                        }}
+                        aria-label="Delete prompt"
+                        className="min-h-[38px] min-w-[38px] rounded-xl bg-rose-500/10 hover:bg-rose-500/20 flex items-center justify-center text-rose-300 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: CATEGORIES */}
+        {tab === 'categories' && (
+          <div className="grid md:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handleSaveCategory}
+              className="md:col-span-5 rounded-3xl bg-[#140B24] border border-white/10 p-5 space-y-4"
+            >
+              <h2 className="text-lg font-bold font-display">Add Category Circle</h2>
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Category Name</label>
+                <input
+                  type="text"
+                  required
+                  value={cName}
+                  onChange={(e) => setCName(e.target.value)}
+                  placeholder="e.g., Couple"
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Thumbnail URL</label>
+                <input
+                  type="text"
+                  required
+                  value={cThumb}
+                  onChange={(e) => setCThumb(e.target.value)}
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Display Order</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={999}
+                  value={cOrder}
+                  onChange={(e) => setCOrder(Number(e.target.value))}
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[46px] rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer"
+              >
+                Save Category
+              </button>
+            </form>
+
+            <div className="md:col-span-7 grid sm:grid-cols-2 gap-3">
+              {categories.map((cat) => (
+                <div
+                  key={cat.id}
+                  className="rounded-2xl bg-[#140B24] border border-white/10 p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <SmartImage
+                      src={cat.thumbnailUrl}
+                      alt={cat.name}
+                      className="w-12 h-12 rounded-full object-cover shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">{cat.name}</p>
+                      <p className="text-xs text-white/50 font-mono">Order #{cat.order}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await removeCategory(cat.id);
+                      notify('Category deleted');
+                    }}
+                    className="min-h-[38px] min-w-[38px] rounded-xl bg-rose-500/10 hover:bg-rose-500/20 flex items-center justify-center text-rose-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: APP UPDATES & APK */}
+        {tab === 'updates' && (
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handlePublishRelease}
+              className="lg:col-span-7 rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4"
+            >
+              <div>
+                <h2 className="text-lg font-bold font-display">Push App Update to All Users</h2>
+                <p className="text-xs text-white/65 mt-0.5">
+                  Installed apps currently run Version Code{' '}
+                  <span className="font-mono text-[#FF9E2C]">{APP_VERSION_CODE}</span> (v
+                  {APP_VERSION}). Increasing Version Code above {APP_VERSION_CODE} triggers the top{' '}
+                  <strong>Update Now</strong> popup on every user&apos;s phone.
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">Version (x.y.z)</label>
+                  <input
+                    type="text"
+                    required
+                    value={rVersion}
+                    onChange={(e) => setRVersion(e.target.value)}
+                    placeholder="1.1.0"
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">Version Code</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={rCode}
+                    onChange={(e) => setRCode(Number(e.target.value))}
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">APK Size Label</label>
+                  <input
+                    type="text"
+                    value={rSize}
+                    onChange={(e) => setRSize(e.target.value)}
+                    placeholder="12.4 MB"
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">
+                  Direct APK Download URL (InfinityFree /downloads/... or GitHub Release link)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={rUrl}
+                  onChange={(e) => setRUrl(e.target.value)}
+                  placeholder="https://yoursite.epizy.com/downloads/PromptZone-v1.1.0.apk"
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-xs text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Release Notes (shown in popup)</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rNotes}
+                  onChange={(e) => setRNotes(e.target.value)}
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white"
+                />
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">Update Mode</label>
+                  <select
+                    value={rMode}
+                    onChange={(e) => setRMode(e.target.value as UpdateMode)}
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3 py-2.5 text-sm text-white"
+                  >
+                    <option value="apk">Direct APK Download & Install</option>
+                    <option value="ota">Instant OTA Bundle Reload</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2.5 text-xs text-white/80 pt-5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rForce}
+                    onChange={(e) => setRForce(e.target.checked)}
+                    className="accent-[#FF4593]"
+                  />
+                  Force Update (hide Dismiss button)
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-6 min-h-[46px] rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer"
+                >
+                  Save & Push Update Notice
+                </button>
+                <button
+                  type="button"
+                  onClick={onSimulateUpdateInApp}
+                  className="px-5 min-h-[46px] rounded-xl bg-white/10 text-sm font-medium text-white hover:bg-white/15 cursor-pointer"
+                >
+                  Test Update Popup Now
+                </button>
+              </div>
+            </form>
+
+            <div className="lg:col-span-5 rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <h3 className="text-base font-bold font-display">How Updates Work for Users</h3>
+              <ul className="space-y-3 text-xs text-white/75 leading-relaxed">
+                <li>
+                  <strong className="text-white">1. New Prompts:</strong> Adding or editing prompts
+                  here updates every user&apos;s phone instantly—no app update required.
+                </li>
+                <li>
+                  <strong className="text-white">2. New App Features (OTA / Hosted):</strong> If
+                  your APK loads your hosted InfinityFree URL or uses OTA mode, users tap{' '}
+                  <em>Update Now</em> and get the new UI automatically.
+                </li>
+                <li>
+                  <strong className="text-white">3. New APK File:</strong> Upload your new `.apk`
+                  into InfinityFree <code className="text-[#FF9E2C]">htdocs/downloads/</code>,
+                  increment Version Code here, and every user gets the top <em>Update Now</em>{' '}
+                  banner to download & install it.
+                </li>
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: DEPLOY GUIDE */}
+        {tab === 'deploy' && (
+          <div className="grid md:grid-cols-2 gap-6">
+            <div className="rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <h2 className="text-lg font-bold font-display">
+                1. Build Android APK on Phone via GitHub Actions
+              </h2>
+              <ol className="space-y-2.5 text-xs text-white/75 leading-relaxed list-decimal list-inside">
+                <li>
+                  Push this entire repository to your GitHub repository (branch{' '}
+                  <code className="text-[#FF9E2C]">main</code>).
+                </li>
+                <li>
+                  Open the <strong>Actions</strong> tab in GitHub on your phone browser.
+                </li>
+                <li>
+                  The included workflow{' '}
+                  <code className="text-[#FF9E2C]">.github/workflows/build-apk.yml</code> runs
+                  automatically and builds both <strong>PromptZone-APK</strong> and{' '}
+                  <strong>InfinityFree-Website-Dist</strong>.
+                </li>
+                <li>
+                  Download <strong>PromptZone-APK</strong> (`app-debug.apk`) and rename it to{' '}
+                  <code className="text-[#FF9E2C]">PromptZone-v1.0.0.apk</code>.
+                </li>
+              </ol>
+            </div>
+
+            <div className="rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <h2 className="text-lg font-bold font-display">
+                2. Host Website & APK on InfinityFree
+              </h2>
+              <ol className="space-y-2.5 text-xs text-white/75 leading-relaxed list-decimal list-inside">
+                <li>
+                  Extract the <strong>InfinityFree-Website-Dist</strong> artifact (or your local{' '}
+                  <code className="text-[#FF9E2C]">dist/</code> folder).
+                </li>
+                <li>
+                  Upload all files (including <code className="text-[#FF9E2C]">.htaccess</code>)
+                  into InfinityFree&apos;s <code className="text-[#FF9E2C]">htdocs/</code> folder.
+                </li>
+                <li>
+                  Create <code className="text-[#FF9E2C]">htdocs/downloads/</code> and upload your{' '}
+                  <code className="text-[#FF9E2C]">PromptZone-v1.0.0.apk</code> inside it.
+                </li>
+                <li>
+                  Add your InfinityFree domain to Firebase Console → Authentication → Settings →
+                  Authorized Domains so Google Admin login works on your custom domain.
+                </li>
+              </ol>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

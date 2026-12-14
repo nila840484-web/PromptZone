@@ -1,0 +1,210 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health-check doc for client startup testConnection()
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.lower() == 'khansrabon441@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Entity Validators
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidTagsList(tags) {
+      return tags is list &&
+        tags.size() <= 8 &&
+        (tags.size() == 0 || isValidString(tags[0], 1, 32));
+    }
+
+    function isValidPrompt(data) {
+      return data.keys().hasAll([
+          'type', 'title', 'promptText', 'category', 'tags',
+          'imageUrl', 'hasReference', 'referenceCount', 'aspectRatio',
+          'savesCount', 'isTrending', 'isNew', 'authorEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'type', 'title', 'promptText', 'category', 'tags',
+          'imageUrl', 'videoUrl', 'hasReference', 'referenceCount',
+          'duration', 'aspectRatio', 'savesCount', 'isTrending',
+          'isNew', 'authorEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.type in ['image', 'video'] &&
+        isValidString(data.title, 2, 140) &&
+        isValidString(data.promptText, 10, 4000) &&
+        isValidString(data.category, 2, 60) &&
+        isValidTagsList(data.tags) &&
+        isValidString(data.imageUrl, 1, 1000) &&
+        (!('videoUrl' in data) || isValidString(data.videoUrl, 0, 1000)) &&
+        data.hasReference is bool &&
+        data.referenceCount is int && data.referenceCount >= 0 && data.referenceCount <= 5 &&
+        (!('duration' in data) || isValidString(data.duration, 0, 40)) &&
+        data.aspectRatio in ['3:4', '9:16', '1:1', '16:9'] &&
+        data.savesCount is int && data.savesCount >= 0 && data.savesCount <= 10000000 &&
+        data.isTrending is bool &&
+        data.isNew is bool &&
+        isValidString(data.authorEmail, 3, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'thumbnailUrl', 'order', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'thumbnailUrl', 'order', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 2, 60) &&
+        isValidString(data.slug, 2, 60) &&
+        data.slug.matches('^[a-z0-9-]+$') &&
+        isValidString(data.thumbnailUrl, 1, 1000) &&
+        data.order is int && data.order >= 0 && data.order <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+          'currentVersion', 'versionCode', 'apkDownloadUrl',
+          'releaseNotes', 'forceUpdate', 'updateMode',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'currentVersion', 'versionCode', 'apkDownloadUrl',
+          'apkSizeLabel', 'releaseNotes', 'forceUpdate',
+          'updateMode', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidString(data.currentVersion, 1, 32) &&
+        data.currentVersion.matches('^[0-9]+\\.[0-9]+\\.[0-9]+$') &&
+        data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 1000000 &&
+        isValidString(data.apkDownloadUrl, 1, 1000) &&
+        (!('apkSizeLabel' in data) || isValidString(data.apkSizeLabel, 0, 32)) &&
+        isValidString(data.releaseNotes, 2, 1000) &&
+        data.forceUpdate is bool &&
+        data.updateMode in ['apk', 'ota'] &&
+        isValidString(data.updatedBy, 3, 120) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        isValidString(data.email, 3, 120) &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    // Collections
+    match /prompts/{promptId} {
+      allow get: if isValidId(promptId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidId(promptId) &&
+        isValidPrompt(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(promptId) &&
+        isValidPrompt(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'type', 'title', 'promptText', 'category', 'tags',
+          'imageUrl', 'videoUrl', 'hasReference', 'referenceCount',
+          'duration', 'aspectRatio', 'savesCount', 'isTrending',
+          'isNew', 'authorEmail', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(promptId);
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'thumbnailUrl', 'order', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        isValidAppConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidAppConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'currentVersion', 'versionCode', 'apkDownloadUrl',
+          'apkSizeLabel', 'releaseNotes', 'forceUpdate',
+          'updateMode', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == userId));
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

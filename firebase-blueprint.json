@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "Prompt": {
+      "title": "Prompt",
+      "description": "An AI image or video prompt entry with preview media, category, reference metadata, and prompt copy.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["image", "video"],
+          "description": "Whether this is an image prompt or video prompt."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Short display title or hook for the prompt card."
+        },
+        "promptText": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000,
+          "description": "The full copyable AI prompt text."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Primary category name (e.g., Portrait, Trending, 3D Animation)."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short style or mood tags."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Preview thumbnail or portrait image path/URL."
+        },
+        "videoUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional video preview URL for video prompts."
+        },
+        "hasReference": {
+          "type": "boolean",
+          "description": "Whether the prompt requires reference image/video input."
+        },
+        "referenceCount": {
+          "type": "number",
+          "description": "Number of reference inputs (0-5)."
+        },
+        "duration": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Video duration label (e.g., 10 seconds)."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["3:4", "9:16", "1:1", "16:9"],
+          "description": "Visual aspect ratio for masonry layout."
+        },
+        "savesCount": {
+          "type": "number",
+          "description": "Total bookmark count."
+        },
+        "isTrending": {
+          "type": "boolean",
+          "description": "Highlights prompt in Trending filter."
+        },
+        "isNew": {
+          "type": "boolean",
+          "description": "Marks prompt as newly added."
+        },
+        "authorEmail": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Admin email who created or updated the prompt."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "promptText",
+        "category",
+        "tags",
+        "imageUrl",
+        "hasReference",
+        "referenceCount",
+        "aspectRatio",
+        "savesCount",
+        "isTrending",
+        "isNew",
+        "authorEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Circular story-style category filter item.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Display name of the category."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9-]+$",
+          "description": "URL-safe category slug."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Circular avatar thumbnail URL."
+        },
+        "order": {
+          "type": "number",
+          "description": "Sort order in the category bar."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["name", "slug", "thumbnailUrl", "order", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Remote app release version, APK download link, and OTA update settings.",
+      "type": "object",
+      "properties": {
+        "currentVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "Semantic app version string (e.g., 1.0.0)."
+        },
+        "versionCode": {
+          "type": "number",
+          "description": "Monotonically increasing integer version code."
+        },
+        "apkDownloadUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Direct APK download URL hosted on user's website or release host."
+        },
+        "apkSizeLabel": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Human-readable APK file size label (e.g., 14.2 MB)."
+        },
+        "releaseNotes": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1000,
+          "description": "Short summary of what is new in this release."
+        },
+        "forceUpdate": {
+          "type": "boolean",
+          "description": "If true, hides the dismiss button on the update popup."
+        },
+        "updateMode": {
+          "type": "string",
+          "enum": ["apk", "ota"],
+          "description": "Whether update triggers APK download or live OTA reload."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Admin email who published the release."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "currentVersion",
+        "versionCode",
+        "apkDownloadUrl",
+        "releaseNotes",
+        "forceUpdate",
+        "updateMode",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Verified Gmail of the admin."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Admin role string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/prompts/{promptId}": {
+      "schema": { "$ref": "#/entities/Prompt" },
+      "description": "Publicly readable AI image and video prompts managed strictly by verified Admin."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Publicly readable categories for filtering prompts, managed strictly by verified Admin."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Public release metadata and APK download config used by website and in-app updater."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Explicit admin access control list."
+    }
+  }
+}

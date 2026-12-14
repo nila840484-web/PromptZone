@@ -1,0 +1,210 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { AdminPanel } from './components/AdminPanel';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { MarketingWebsite } from './components/MarketingWebsite';
+import { MobileAppShell } from './components/MobileAppShell';
+import { UpdateBannerModal } from './components/UpdateBannerModal';
+import { APP_VERSION_CODE } from './constants/appConfig';
+import { DEFAULT_RELEASE_CONFIG, STARTER_CATEGORIES, STARTER_PROMPTS } from './data/starterData';
+import { auth, testConnection } from './firebase';
+import {
+  subscribeCategories,
+  subscribePrompts,
+  subscribeReleaseConfig,
+} from './services/firestoreService';
+import type { AppReleaseConfig, AppRoute, CategoryItem, PromptItem } from './types/prompt';
+
+function resolveInitialRoute(isNative: boolean): AppRoute {
+  if (isNative) return 'app';
+  const path = window.location.pathname.toLowerCase();
+  if (path.startsWith('/admin')) return 'admin';
+  if (path.startsWith('/app')) return 'app';
+  return 'landing';
+}
+
+function PromptZoneRoot() {
+  const isNativeApp = Capacitor.isNativePlatform();
+  const [route, setRoute] = useState<AppRoute>(() => resolveInitialRoute(isNativeApp));
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  const [cloudPrompts, setCloudPrompts] = useState<PromptItem[] | null>(null);
+  const [cloudCategories, setCloudCategories] = useState<CategoryItem[] | null>(null);
+  const [cloudRelease, setCloudRelease] = useState<AppReleaseConfig | null>(null);
+
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('pz_saved_prompt_ids');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [simulatedUpdate, setSimulatedUpdate] = useState(false);
+
+  // Startup connection check & Auth Readiness Gate
+  useEffect(() => {
+    testConnection();
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+    return unsubAuth;
+  }, []);
+
+  // Live Firestore subscriptions after auth readiness
+  useEffect(() => {
+    if (!authReady) return;
+    const unsubPrompts = subscribePrompts(
+      (items) => setCloudPrompts(items),
+      () => setCloudPrompts([])
+    );
+    const unsubCategories = subscribeCategories(
+      (items) => setCloudCategories(items),
+      () => setCloudCategories([])
+    );
+    const unsubRelease = subscribeReleaseConfig(
+      (cfg) => setCloudRelease(cfg),
+      () => setCloudRelease(null)
+    );
+    return () => {
+      unsubPrompts();
+      unsubCategories();
+      unsubRelease();
+    };
+  }, [authReady]);
+
+  // Browser history sync
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(resolveInitialRoute(isNativeApp));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isNativeApp]);
+
+  const navigate = (next: AppRoute) => {
+    setRoute(next);
+    if (!isNativeApp) {
+      const targetPath = next === 'landing' ? '/' : `/${next}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const toggleSavePrompt = (promptId: string) => {
+    setSavedIds((prev) => {
+      const next = prev.includes(promptId)
+        ? prev.filter((id) => id !== promptId)
+        : [promptId, ...prev];
+      try {
+        localStorage.setItem('pz_saved_prompt_ids', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const clearSavedPrompts = () => {
+    setSavedIds([]);
+    try {
+      localStorage.removeItem('pz_saved_prompt_ids');
+    } catch {
+      // Ignore
+    }
+  };
+
+  const isUsingFallbackData = cloudPrompts !== null && cloudPrompts.length === 0;
+  const activePrompts =
+    cloudPrompts && cloudPrompts.length > 0 ? cloudPrompts : STARTER_PROMPTS;
+  const activeCategories =
+    cloudCategories && cloudCategories.length > 0 ? cloudCategories : STARTER_CATEGORIES;
+  const activeRelease = cloudRelease ?? DEFAULT_RELEASE_CONFIG;
+
+  const hasRemoteUpdate = activeRelease.versionCode > APP_VERSION_CODE;
+  const showUpdateBanner =
+    route === 'app' && !updateDismissed && (hasRemoteUpdate || simulatedUpdate);
+
+  const previewRelease: AppReleaseConfig = simulatedUpdate && !hasRemoteUpdate
+    ? {
+        ...activeRelease,
+        currentVersion: '1.1.0',
+        versionCode: APP_VERSION_CODE + 1,
+        releaseNotes: 'Test Preview: New Dark Violet Reels & Instant Copy Updates!',
+      }
+    : activeRelease;
+
+  return (
+    <>
+      {route === 'landing' && (
+        <MarketingWebsite
+          prompts={activePrompts}
+          releaseConfig={activeRelease}
+          onNavigate={navigate}
+        />
+      )}
+
+      {route === 'app' && (
+        <MobileAppShell
+          prompts={activePrompts}
+          categories={activeCategories}
+          releaseConfig={activeRelease}
+          savedIds={savedIds}
+          isNativeApp={isNativeApp}
+          onToggleSave={toggleSavePrompt}
+          onClearSaved={clearSavedPrompts}
+          onNavigate={navigate}
+          onTriggerUpdateCheck={() => {
+            setUpdateDismissed(false);
+            setSimulatedUpdate(true);
+          }}
+        />
+      )}
+
+      {route === 'admin' && (
+        <AdminPanel
+          user={user}
+          prompts={activePrompts}
+          categories={activeCategories}
+          releaseConfig={activeRelease}
+          isUsingFallbackData={isUsingFallbackData}
+          onNavigate={navigate}
+          onSimulateUpdateInApp={() => {
+            setUpdateDismissed(false);
+            setSimulatedUpdate(true);
+            navigate('app');
+          }}
+        />
+      )}
+
+      <UpdateBannerModal
+        release={previewRelease}
+        isVisible={showUpdateBanner}
+        onDismiss={() => {
+          setUpdateDismissed(true);
+          setSimulatedUpdate(false);
+        }}
+      />
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <PromptZoneRoot />
+    </ErrorBoundary>
+  );
+}
