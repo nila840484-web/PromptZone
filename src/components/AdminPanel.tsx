@@ -5,8 +5,10 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Crown,
   Database,
   Edit3,
+  ExternalLink,
   FolderPlus,
   LogIn,
   LogOut,
@@ -30,6 +32,7 @@ import {
   removeCategory,
   removePrompt,
   saveCategory,
+  saveMonetizationConfig,
   savePrompt,
   saveReleaseConfig,
   seedStarterCatalog,
@@ -39,6 +42,7 @@ import type {
   AppRoute,
   AspectRatio,
   CategoryItem,
+  MonetizationConfig,
   PromptItem,
   PromptType,
   UpdateMode,
@@ -51,12 +55,13 @@ interface AdminPanelProps {
   prompts: PromptItem[];
   categories: CategoryItem[];
   releaseConfig: AppReleaseConfig;
+  monetization: MonetizationConfig;
   isUsingFallbackData: boolean;
   onNavigate: (route: AppRoute) => void;
   onSimulateUpdateInApp: () => void;
 }
 
-type AdminTab = 'prompts' | 'categories' | 'updates' | 'deploy';
+type AdminTab = 'prompts' | 'categories' | 'updates' | 'monetization' | 'deploy';
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   standaloneMode = false,
@@ -64,6 +69,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   prompts,
   categories,
   releaseConfig,
+  monetization,
   isUsingFallbackData,
   onNavigate,
   onSimulateUpdateInApp,
@@ -89,6 +95,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [pAspectRatio, setPAspectRatio] = useState<AspectRatio>('3:4');
   const [pTrending, setPTrending] = useState(true);
   const [pNew, setPNew] = useState(true);
+  const [pVip, setPVip] = useState(false);
 
   // Category Form State
   const [cName, setCName] = useState('');
@@ -104,6 +111,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [rMode, setRMode] = useState<UpdateMode>(releaseConfig.updateMode);
   const [rForce, setRForce] = useState(releaseConfig.forceUpdate);
 
+  // Monetization Config State
+  const [mEnabled, setMEnabled] = useState(monetization.enabled);
+  const [mDirectLink, setMDirectLink] = useState(monetization.directLinkUrl);
+  const [mWaitSeconds, setMWaitSeconds] = useState(monetization.waitSeconds);
+  const [mUnlockHours, setMUnlockHours] = useState(monetization.unlockDurationHours);
+
   useEffect(() => {
     setRVersion(releaseConfig.currentVersion);
     setRCode(releaseConfig.versionCode);
@@ -113,6 +126,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setRMode(releaseConfig.updateMode);
     setRForce(releaseConfig.forceUpdate);
   }, [releaseConfig]);
+
+  useEffect(() => {
+    setMEnabled(monetization.enabled);
+    setMDirectLink(monetization.directLinkUrl);
+    setMWaitSeconds(monetization.waitSeconds);
+    setMUnlockHours(monetization.unlockDurationHours);
+  }, [monetization]);
 
   const isNativeApp = (() => {
     try {
@@ -190,6 +210,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setPAspectRatio('3:4');
     setPTrending(true);
     setPNew(true);
+    setPVip(false);
   };
 
   const startEditPrompt = (item: PromptItem) => {
@@ -207,6 +228,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setPAspectRatio(item.aspectRatio);
     setPTrending(item.isTrending);
     setPNew(item.isNew);
+    setPVip(Boolean(item.isVip));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -234,6 +256,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           savesCount: 0,
           isTrending: pTrending,
           isNew: pNew,
+          isVip: pVip,
           authorEmail: user?.email || ADMIN_EMAIL,
         },
         editingPromptId || undefined
@@ -291,6 +314,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       notify(`Release v${rVersion.trim()} published! Users will see the update banner.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to publish release');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveMonetization = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedUrl = mDirectLink.trim();
+    if (mEnabled && !/^https?:\/\/\S+/i.test(cleanedUrl)) {
+      notify('Enter a valid Adsterra Direct Link URL starting with https:// before enabling.');
+      return;
+    }
+    const clampedWait = Math.max(3, Math.min(30, Math.floor(Number(mWaitSeconds) || 6)));
+    const clampedHours = Math.max(1, Math.min(720, Math.floor(Number(mUnlockHours) || 24)));
+
+    setBusy(true);
+    try {
+      await saveMonetizationConfig({
+        enabled: mEnabled,
+        directLinkUrl: cleanedUrl,
+        waitSeconds: clampedWait,
+        unlockDurationHours: clampedHours,
+        updatedBy: user?.email || ADMIN_EMAIL,
+      });
+      notify(
+        mEnabled
+          ? 'VIP Adsterra Direct Link monetization enabled live!'
+          : 'VIP Adsterra monetization saved (currently paused).'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save monetization settings');
     } finally {
       setBusy(false);
     }
@@ -512,6 +566,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             [
               { id: 'prompts', label: 'Prompts Manager', icon: Plus },
               { id: 'categories', label: 'Categories', icon: FolderPlus },
+              { id: 'monetization', label: 'VIP & Adsterra Ads', icon: Crown },
               { id: 'updates', label: 'App Updates & APK', icon: Rocket },
               { id: 'deploy', label: 'APK & InfinityFree Guide', icon: Smartphone },
             ] as const
@@ -736,6 +791,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                   New
                 </label>
+                <label className="flex items-center gap-2 cursor-pointer text-amber-300 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={pVip}
+                    onChange={(e) => setPVip(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  <Crown className="w-3.5 h-3.5 text-amber-400" />
+                  VIP (Watch Ad to Unlock)
+                </label>
               </div>
 
               <button
@@ -766,10 +831,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       className="w-16 h-20 rounded-xl object-cover shrink-0"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2 text-[11px] text-white/55">
+                      <div className="flex items-center flex-wrap gap-2 text-[11px] text-white/55">
                         <span className="capitalize font-semibold text-[#FF9E2C]">{item.type}</span>
                         <span>·</span>
                         <span>{item.category}</span>
+                        {item.isVip && (
+                          <>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">
+                              <Crown className="w-3 h-3" />
+                              VIP
+                            </span>
+                          </>
+                        )}
                         {item.hasReference && (
                           <>
                             <span>·</span>
@@ -898,7 +972,166 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 3: APP UPDATES & APK */}
+        {/* TAB 3: VIP & ADSTERRA MONETIZATION */}
+        {tab === 'monetization' && (
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handleSaveMonetization}
+              className="lg:col-span-7 rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold font-display flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-amber-400" />
+                    VIP Prompt Monetization (Adsterra)
+                  </h2>
+                  <p className="text-xs text-white/65 mt-1">
+                    Prompts marked as <strong>VIP</strong> show a{' '}
+                    <strong>Watch Ad to Unlock</strong> button before{' '}
+                    <strong>Generate Prompt</strong> appears.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={mEnabled}
+                  onClick={() => setMEnabled((prev) => !prev)}
+                  className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+                    mEnabled ? 'brand-gradient' : 'bg-white/15'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                      mEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3.5 flex items-center justify-between text-xs">
+                <span className="text-white/70">VIP Ad Gate Status</span>
+                <span
+                  className={`font-semibold ${
+                    mEnabled && mDirectLink.trim() ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {mEnabled && mDirectLink.trim()
+                    ? 'Active (Live on App & Website)'
+                    : mEnabled
+                    ? 'Needs Direct Link URL'
+                    : 'Paused (All VIP prompts open free)'}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Adsterra Direct Link URL</label>
+                <input
+                  type="url"
+                  value={mDirectLink}
+                  onChange={(e) => setMDirectLink(e.target.value)}
+                  placeholder="https://www.profitablecpmrate.com/..."
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF4593]"
+                />
+                <p className="text-[11px] text-white/45">
+                  Paste your Direct Link from Adsterra Dashboard. Changes sync live to every APK
+                  and website user without releasing a new app update.
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">
+                    Ad Wait Verification (Seconds: 3–30)
+                  </label>
+                  <input
+                    type="number"
+                    min={3}
+                    max={30}
+                    required
+                    value={mWaitSeconds}
+                    onChange={(e) => setMWaitSeconds(Number(e.target.value))}
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm font-mono text-white"
+                  />
+                  <p className="text-[11px] text-white/45">Recommended: 5–8 seconds</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-white/70">
+                    Unlock Duration (Hours: 1–720)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={720}
+                    required
+                    value={mUnlockHours}
+                    onChange={(e) => setMUnlockHours(Number(e.target.value))}
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm font-mono text-white"
+                  />
+                  <p className="text-[11px] text-white/45">
+                    How long 1 ad view unlocks that VIP prompt (e.g. 24 hours)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-6 min-h-[46px] rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? 'Saving...' : 'Save Monetization Settings'}
+                </button>
+                {mDirectLink.trim() && /^https?:\/\/\S+/i.test(mDirectLink.trim()) && (
+                  <a
+                    href={mDirectLink.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 min-h-[46px] rounded-xl bg-white/10 text-xs font-medium text-white hover:bg-white/15 inline-flex items-center gap-2"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#FF9E2C]" />
+                    Test Direct Link
+                  </a>
+                )}
+              </div>
+            </form>
+
+            <div className="lg:col-span-5 rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <h3 className="text-base font-bold font-display">
+                Adsterra Direct Link Setup Steps
+              </h3>
+              <ol className="space-y-3 text-xs text-white/75 leading-relaxed list-decimal list-inside">
+                <li>
+                  Sign up as a <strong className="text-white">Publisher</strong> on{' '}
+                  <code className="text-[#FF9E2C]">adsterra.com</code> (no NID/Passport needed to
+                  start earning).
+                </li>
+                <li>
+                  Open <strong className="text-white">Direct Links</strong> → click{' '}
+                  <strong className="text-white">Add Direct Link</strong>.
+                </li>
+                <li>
+                  Turn <strong className="text-white">OFF</strong> Adult/Erotic &amp; Software/Malware
+                  ad categories so users see clean ads, then copy the generated URL.
+                </li>
+                <li>
+                  Paste the URL on the left, turn the switch <strong className="text-white">ON</strong>,
+                  and check <strong className="text-white">VIP (Watch Ad to Unlock)</strong> on any
+                  prompt inside <em>Prompts Manager</em>.
+                </li>
+              </ol>
+              <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3.5 text-[11px] text-white/65 leading-relaxed">
+                Currently{' '}
+                <strong className="text-amber-300">
+                  {prompts.filter((p) => p.isVip).length}
+                </strong>{' '}
+                of your {prompts.length} prompts are marked as VIP.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: APP UPDATES & APK */}
         {tab === 'updates' && (
           <div className="grid lg:grid-cols-12 gap-6 items-start">
             <form

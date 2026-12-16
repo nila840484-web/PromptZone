@@ -3,7 +3,9 @@ import {
   Bookmark,
   Check,
   ChevronLeft,
+  Clock,
   Copy,
+  Crown,
   ExternalLink,
   Play,
   Share2,
@@ -11,19 +13,67 @@ import {
   X,
 } from 'lucide-react';
 import { APP_ICON_URL, APP_NAME } from '../constants/appConfig';
-import type { PromptItem } from '../types/prompt';
+import type { MonetizationConfig, PromptItem } from '../types/prompt';
 import { SmartImage } from './SmartImage';
 
 interface PromptDetailModalProps {
   prompt: PromptItem | null;
+  monetization: MonetizationConfig;
   isSaved: boolean;
   onClose: () => void;
   onToggleSave: (promptId: string) => void;
   onNotify: (msg: string) => void;
 }
 
+const VIP_UNLOCK_STORAGE_KEY = 'pz_vip_unlocks';
+
+function readVipUnlocks(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(VIP_UNLOCK_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const now = Date.now();
+    const cleaned: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'number' && value > now) {
+        cleaned[key] = value;
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function isPromptVipUnlocked(promptId: string): boolean {
+  const unlocks = readVipUnlocks();
+  return Boolean(unlocks[promptId] && unlocks[promptId] > Date.now());
+}
+
+function storePromptVipUnlock(promptId: string, durationHours: number): void {
+  try {
+    const unlocks = readVipUnlocks();
+    const safeHours = Math.max(1, Math.min(720, Math.floor(durationHours || 24)));
+    unlocks[promptId] = Date.now() + safeHours * 60 * 60 * 1000;
+    localStorage.setItem(VIP_UNLOCK_STORAGE_KEY, JSON.stringify(unlocks));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function openExternalUrlSync(url: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
 export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
   prompt,
+  monetization,
   isSaved,
   onClose,
   onToggleSave,
@@ -32,20 +82,79 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
   const [stage, setStage] = useState<'idle' | 'generating' | 'ready'>('idle');
   const [progress, setProgress] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [isVipUnlocked, setIsVipUnlocked] = useState(false);
+  const [adVerifying, setAdVerifying] = useState(false);
+  const [adSecondsLeft, setAdSecondsLeft] = useState(0);
   const timerRef = useRef<number | null>(null);
+  const adTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (adTimerRef.current) {
+      window.clearInterval(adTimerRef.current);
+      adTimerRef.current = null;
+    }
     setStage('idle');
     setProgress(0);
     setCopied(false);
+    setAdVerifying(false);
+    setAdSecondsLeft(0);
+    setIsVipUnlocked(prompt ? isPromptVipUnlocked(prompt.id) : false);
     return () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (adTimerRef.current) {
+        window.clearInterval(adTimerRef.current);
+        adTimerRef.current = null;
+      }
     };
   }, [prompt?.id]);
 
   if (!prompt) return null;
 
+  const directLinkUrl = monetization.directLinkUrl.trim();
+  const vipGateActive = Boolean(prompt.isVip && monetization.enabled && directLinkUrl);
+  const needsWatchAd = vipGateActive && !isVipUnlocked;
+  const waitTotalSeconds = Math.max(3, Math.min(30, Math.floor(monetization.waitSeconds || 6)));
+  const unlockHours = Math.max(1, Math.min(720, Math.floor(monetization.unlockDurationHours || 24)));
+
+  const handleWatchAdToUnlock = () => {
+    if (!directLinkUrl) return;
+    openExternalUrlSync(directLinkUrl);
+
+    if (adTimerRef.current) {
+      window.clearInterval(adTimerRef.current);
+      adTimerRef.current = null;
+    }
+
+    setAdVerifying(true);
+    setAdSecondsLeft(waitTotalSeconds);
+
+    adTimerRef.current = window.setInterval(() => {
+      setAdSecondsLeft((prev) => {
+        if (prev <= 1) {
+          if (adTimerRef.current) {
+            window.clearInterval(adTimerRef.current);
+            adTimerRef.current = null;
+          }
+          storePromptVipUnlock(prompt.id, unlockHours);
+          setAdVerifying(false);
+          setIsVipUnlocked(true);
+          onNotify(`VIP prompt unlocked for ${unlockHours}h! Tap Generate Prompt.`);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
   const startGenerate = () => {
+    if (needsWatchAd) return;
     if (timerRef.current) window.clearInterval(timerRef.current);
     setStage('generating');
     setProgress(12);
@@ -85,13 +194,7 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
     } catch {
       onNotify(`Opening ${label}...`);
     }
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
+    openExternalUrlSync(url);
   };
 
   const handleShare = async () => {
@@ -197,6 +300,19 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
             </h2>
             <div className="flex flex-wrap items-center gap-2 text-xs text-white/60">
               <span className="font-medium text-white/85 capitalize">{prompt.type} Prompt</span>
+              {vipGateActive && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      isVipUnlocked ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  >
+                    <Crown className="w-3.5 h-3.5" />
+                    {isVipUnlocked ? 'VIP Unlocked' : 'VIP'}
+                  </span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>{prompt.category}</span>
               {prompt.hasReference && (
@@ -222,17 +338,61 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Stage 1: Idle -> Generate Prompt CTA */}
+          {/* Stage 1: VIP Watch Ad Gate OR Generate Prompt CTA */}
           {stage === 'idle' && (
             <div className="space-y-3">
-              <button
-                type="button"
-                onClick={startGenerate}
-                className="w-full min-h-[48px] rounded-2xl brand-gradient text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#FF4593]/20 hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                Generate Prompt
-              </button>
+              {needsWatchAd ? (
+                <div className="rounded-2xl bg-[#1C1030] border border-amber-400/35 p-4 space-y-3.5">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
+                      <Crown className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-semibold text-white">VIP Prompt Locked</p>
+                      <p className="text-xs text-white/65 leading-relaxed">
+                        Watch one quick sponsored ad ({waitTotalSeconds}s) to unlock{' '}
+                        <strong className="text-white">Generate Prompt</strong> for {unlockHours}h.
+                      </p>
+                    </div>
+                  </div>
+
+                  {!adVerifying ? (
+                    <button
+                      type="button"
+                      onClick={handleWatchAdToUnlock}
+                      className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-amber-400 via-[#FF9E2C] to-[#FF4593] text-[#140B24] font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      Watch Ad to Unlock
+                    </button>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="w-full min-h-[48px] rounded-2xl bg-[#271742] border border-amber-400/35 text-amber-200 font-semibold text-sm flex items-center justify-center gap-2">
+                        <Clock className="w-4 h-4 animate-pulse" />
+                        Verifying ad view... {adSecondsLeft}s
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openExternalUrlSync(directLinkUrl)}
+                        className="w-full py-1.5 text-xs text-white/60 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Ad didn&apos;t open? Tap to re-open
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startGenerate}
+                  className="w-full min-h-[48px] rounded-2xl brand-gradient text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#FF4593]/20 hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Generate Prompt
+                </button>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"

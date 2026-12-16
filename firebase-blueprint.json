@@ -73,6 +73,10 @@
           "type": "boolean",
           "description": "Marks prompt as newly added."
         },
+        "isVip": {
+          "type": "boolean",
+          "description": "Whether this prompt requires watching an Adsterra Direct Link ad to unlock."
+        },
         "authorEmail": {
           "type": "string",
           "maxLength": 120,
@@ -212,6 +216,48 @@
         "updatedAt"
       ]
     },
+    "MonetizationConfig": {
+      "title": "MonetizationConfig",
+      "description": "Adsterra Direct Link monetization settings for VIP prompt unlocking.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether VIP ad unlock is active across website and APK."
+        },
+        "directLinkUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Adsterra Direct Link URL opened when users unlock VIP prompts."
+        },
+        "waitSeconds": {
+          "type": "number",
+          "description": "Verification countdown seconds (3-30) after opening the Direct Link."
+        },
+        "unlockDurationHours": {
+          "type": "number",
+          "description": "Hours a VIP prompt remains unlocked on the user device (1-720)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Admin email who updated monetization settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "enabled",
+        "directLinkUrl",
+        "waitSeconds",
+        "unlockDurationHours",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Authorized admin record keyed by Firebase Auth UID.",
@@ -248,6 +294,10 @@
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
       "description": "Public release metadata and APK download config used by website and in-app updater."
+    },
+    "/monetization/{configId}": {
+      "schema": { "$ref": "#/entities/MonetizationConfig" },
+      "description": "Public Adsterra Direct Link config for VIP prompts, managed strictly by verified Admin."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

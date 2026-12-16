@@ -18,6 +18,7 @@ export interface PromptItem {
   savesCount: number;
   isTrending: boolean;
   isNew: boolean;
+  isVip?: boolean;
   authorEmail: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -39,6 +40,15 @@ export interface AppReleaseConfig {
   releaseNotes: string;
   forceUpdate: boolean;
   updateMode: UpdateMode;
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+
+export interface MonetizationConfig {
+  enabled: boolean;
+  directLinkUrl: string;
+  waitSeconds: number;
+  unlockDurationHours: number;
   updatedBy: string;
   updatedAt?: unknown;
 }

@@ -13,14 +13,26 @@ import { MarketingWebsite } from './components/MarketingWebsite';
 import { MobileAppShell } from './components/MobileAppShell';
 import { UpdateBannerModal } from './components/UpdateBannerModal';
 import { APP_VERSION_CODE } from './constants/appConfig';
-import { DEFAULT_RELEASE_CONFIG, STARTER_CATEGORIES, STARTER_PROMPTS } from './data/starterData';
+import {
+  DEFAULT_MONETIZATION_CONFIG,
+  DEFAULT_RELEASE_CONFIG,
+  STARTER_CATEGORIES,
+  STARTER_PROMPTS,
+} from './data/starterData';
 import { auth, testConnection } from './firebase';
 import {
   subscribeCategories,
+  subscribeMonetizationConfig,
   subscribePrompts,
   subscribeReleaseConfig,
 } from './services/firestoreService';
-import type { AppReleaseConfig, AppRoute, CategoryItem, PromptItem } from './types/prompt';
+import type {
+  AppReleaseConfig,
+  AppRoute,
+  CategoryItem,
+  MonetizationConfig,
+  PromptItem,
+} from './types/prompt';
 
 function resolveInitialRoute(isNative: boolean): AppRoute {
   if (isNative) return 'app';
@@ -47,6 +59,7 @@ function PromptZoneRoot() {
   const [cloudPrompts, setCloudPrompts] = useState<PromptItem[] | null>(null);
   const [cloudCategories, setCloudCategories] = useState<CategoryItem[] | null>(null);
   const [cloudRelease, setCloudRelease] = useState<AppReleaseConfig | null>(null);
+  const [cloudMonetization, setCloudMonetization] = useState<MonetizationConfig | null>(null);
 
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
@@ -101,10 +114,15 @@ function PromptZoneRoot() {
       (cfg) => setCloudRelease(cfg),
       () => setCloudRelease(null)
     );
+    const unsubMonetization = subscribeMonetizationConfig(
+      (cfg) => setCloudMonetization(cfg),
+      () => setCloudMonetization(null)
+    );
     return () => {
       unsubPrompts();
       unsubCategories();
       unsubRelease();
+      unsubMonetization();
     };
   }, [authReady]);
 
@@ -157,6 +175,7 @@ function PromptZoneRoot() {
   const activeCategories =
     cloudCategories && cloudCategories.length > 0 ? cloudCategories : STARTER_CATEGORIES;
   const activeRelease = cloudRelease ?? DEFAULT_RELEASE_CONFIG;
+  const activeMonetization = cloudMonetization ?? DEFAULT_MONETIZATION_CONFIG;
 
   const hasRemoteUpdate = activeRelease.versionCode > APP_VERSION_CODE;
   const showUpdateBanner =
@@ -186,6 +205,7 @@ function PromptZoneRoot() {
           prompts={activePrompts}
           categories={activeCategories}
           releaseConfig={activeRelease}
+          monetization={activeMonetization}
           savedIds={savedIds}
           isNativeApp={isNativeApp}
           onToggleSave={toggleSavePrompt}
@@ -204,6 +224,7 @@ function PromptZoneRoot() {
           prompts={activePrompts}
           categories={activeCategories}
           releaseConfig={activeRelease}
+          monetization={activeMonetization}
           isUsingFallbackData={isUsingFallbackData}
           onNavigate={navigate}
           onSimulateUpdateInApp={() => {

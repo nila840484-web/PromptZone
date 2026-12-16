@@ -67,7 +67,7 @@ service cloud.firestore {
           'type', 'title', 'promptText', 'category', 'tags',
           'imageUrl', 'videoUrl', 'hasReference', 'referenceCount',
           'duration', 'aspectRatio', 'savesCount', 'isTrending',
-          'isNew', 'authorEmail', 'createdAt', 'updatedAt'
+          'isNew', 'isVip', 'authorEmail', 'createdAt', 'updatedAt'
         ]) &&
         data.type in ['image', 'video'] &&
         isValidString(data.title, 2, 140) &&
@@ -83,6 +83,7 @@ service cloud.firestore {
         data.savesCount is int && data.savesCount >= 0 && data.savesCount <= 10000000 &&
         data.isTrending is bool &&
         data.isNew is bool &&
+        (!('isVip' in data) || data.isVip is bool) &&
         isValidString(data.authorEmail, 3, 120) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -123,6 +124,23 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMonetizationConfig(data) {
+      return data.keys().hasAll([
+          'enabled', 'directLinkUrl', 'waitSeconds',
+          'unlockDurationHours', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enabled', 'directLinkUrl', 'waitSeconds',
+          'unlockDurationHours', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.enabled is bool &&
+        isValidString(data.directLinkUrl, 0, 1000) &&
+        data.waitSeconds is int && data.waitSeconds >= 3 && data.waitSeconds <= 30 &&
+        data.unlockDurationHours is int && data.unlockDurationHours >= 1 && data.unlockDurationHours <= 720 &&
+        isValidString(data.updatedBy, 3, 120) &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidAdminUser(data) {
       return data.keys().hasAll(['email', 'role', 'createdAt']) &&
         data.keys().hasOnly(['email', 'role', 'createdAt']) &&
@@ -149,7 +167,7 @@ service cloud.firestore {
           'type', 'title', 'promptText', 'category', 'tags',
           'imageUrl', 'videoUrl', 'hasReference', 'referenceCount',
           'duration', 'aspectRatio', 'savesCount', 'isTrending',
-          'isNew', 'authorEmail', 'updatedAt'
+          'isNew', 'isVip', 'authorEmail', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(promptId);
     }
@@ -188,6 +206,24 @@ service cloud.firestore {
           'currentVersion', 'versionCode', 'apkDownloadUrl',
           'apkSizeLabel', 'releaseNotes', 'forceUpdate',
           'updateMode', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /monetization/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        isValidMonetizationConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidMonetizationConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'directLinkUrl', 'waitSeconds',
+          'unlockDurationHours', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(configId);
     }

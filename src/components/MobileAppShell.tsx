@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clapperboard,
+  Crown,
   Globe,
   HelpCircle,
   Image as ImageIcon,
@@ -23,7 +24,14 @@ import {
   X,
 } from 'lucide-react';
 import { APP_ICON_URL, APP_NAME, APP_VERSION, APP_VERSION_CODE } from '../constants/appConfig';
-import type { AppReleaseConfig, AppRoute, CategoryItem, MobileTab, PromptItem } from '../types/prompt';
+import type {
+  AppReleaseConfig,
+  AppRoute,
+  CategoryItem,
+  MobileTab,
+  MonetizationConfig,
+  PromptItem,
+} from '../types/prompt';
 import { PromptDetailModal } from './PromptDetailModal';
 import { SmartImage } from './SmartImage';
 
@@ -31,6 +39,7 @@ interface MobileAppShellProps {
   prompts: PromptItem[];
   categories: CategoryItem[];
   releaseConfig: AppReleaseConfig;
+  monetization: MonetizationConfig;
   savedIds: string[];
   isNativeApp: boolean;
   onToggleSave: (promptId: string) => void;
@@ -57,6 +66,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   prompts,
   categories,
   releaseConfig,
+  monetization,
   savedIds,
   isNativeApp,
   onToggleSave,
@@ -377,6 +387,9 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
             {colItems.map((item) => {
               const saved = savedIds.includes(item.id);
+              const showVipBadge = Boolean(
+                item.isVip && monetization.enabled && monetization.directLinkUrl.trim()
+              );
               return (
                 <article
                   key={item.id}
@@ -398,14 +411,20 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
                     {/* Top Overlay Controls */}
                     <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
-                      {item.type === 'video' ? (
-                        <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
-                          <Clapperboard className="w-3 h-3 text-[#FF4593]" />
-                          VIDEO
-                        </span>
-                      ) : (
-                        <span />
-                      )}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {item.type === 'video' && (
+                          <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
+                            <Clapperboard className="w-3 h-3 text-[#FF4593]" />
+                            VIDEO
+                          </span>
+                        )}
+                        {showVipBadge && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-400/95 backdrop-blur-md text-[10px] font-bold text-[#140B24] flex items-center gap-1 shadow-sm">
+                            <Crown className="w-3 h-3" />
+                            VIP
+                          </span>
+                        )}
+                      </div>
 
                       <button
                         type="button"
@@ -1017,6 +1036,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       {/* Prompt Detail Modal */}
       <PromptDetailModal
         prompt={selectedPrompt}
+        monetization={monetization}
         isSaved={selectedPrompt ? savedIds.includes(selectedPrompt.id) : false}
         onClose={() => setSelectedPrompt(null)}
         onToggleSave={(id) => {

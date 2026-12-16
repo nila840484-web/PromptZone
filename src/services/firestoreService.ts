@@ -13,9 +13,14 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { ADMIN_EMAIL } from '../constants/appConfig';
-import { DEFAULT_RELEASE_CONFIG, STARTER_CATEGORIES, STARTER_PROMPTS } from '../data/starterData';
+import {
+  DEFAULT_MONETIZATION_CONFIG,
+  DEFAULT_RELEASE_CONFIG,
+  STARTER_CATEGORIES,
+  STARTER_PROMPTS,
+} from '../data/starterData';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { AppReleaseConfig, CategoryItem, PromptItem } from '../types/prompt';
+import type { AppReleaseConfig, CategoryItem, MonetizationConfig, PromptItem } from '../types/prompt';
 
 function sanitizeId(raw: string): string {
   const clean = raw
@@ -58,6 +63,7 @@ export function subscribePrompts(
           savesCount: Number(d.savesCount ?? 0),
           isTrending: Boolean(d.isTrending),
           isNew: Boolean(d.isNew),
+          isVip: Boolean(d.isVip),
           authorEmail: String(d.authorEmail ?? ADMIN_EMAIL),
           createdAt: d.createdAt,
           updatedAt: d.updatedAt,
@@ -180,6 +186,7 @@ export async function savePrompt(
     savesCount: Math.max(0, Math.min(10000000, Math.floor(prompt.savesCount || 0))),
     isTrending: Boolean(prompt.isTrending),
     isNew: Boolean(prompt.isNew),
+    isVip: Boolean(prompt.isVip),
     authorEmail: prompt.authorEmail.trim().slice(0, 120),
     updatedAt: serverTimestamp(),
   };
@@ -310,6 +317,7 @@ export async function seedStarterCatalog(adminEmail: string): Promise<void> {
         savesCount: p.savesCount,
         isTrending: p.isTrending,
         isNew: p.isNew,
+        isVip: Boolean(p.isVip),
         authorEmail: adminEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -336,3 +344,67 @@ export async function seedStarterCatalog(adminEmail: string): Promise<void> {
     handleFirestoreError(error, OperationType.WRITE, 'batch-seed');
   }
 }
+
+export function subscribeMonetizationConfig(
+  onData: (config: MonetizationConfig | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!db) {
+    onData(null);
+    return () => {};
+  }
+  const path = 'monetization/adsterra';
+  const ref = doc(db, 'monetization', 'adsterra');
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snapshot.data();
+      onData({
+        enabled: Boolean(d.enabled),
+        directLinkUrl: String(d.directLinkUrl ?? ''),
+        waitSeconds: Math.max(3, Math.min(30, Math.floor(Number(d.waitSeconds ?? 6)))),
+        unlockDurationHours: Math.max(
+          1,
+          Math.min(720, Math.floor(Number(d.unlockDurationHours ?? 24)))
+        ),
+        updatedBy: String(d.updatedBy ?? ADMIN_EMAIL),
+        updatedAt: d.updatedAt,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+export async function saveMonetizationConfig(
+  config: Omit<MonetizationConfig, 'updatedAt'>
+): Promise<void> {
+  const path = 'monetization/adsterra';
+  const payload = {
+    enabled: Boolean(config.enabled),
+    directLinkUrl: config.directLinkUrl.trim().slice(0, 1000),
+    waitSeconds: Math.max(3, Math.min(30, Math.floor(config.waitSeconds || 6))),
+    unlockDurationHours: Math.max(1, Math.min(720, Math.floor(config.unlockDurationHours || 24))),
+    updatedBy: config.updatedBy.trim().slice(0, 120),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'monetization', 'adsterra'), payload, { merge: false });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export { DEFAULT_MONETIZATION_CONFIG };

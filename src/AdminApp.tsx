@@ -2,14 +2,25 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminPanel } from './components/AdminPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { DEFAULT_RELEASE_CONFIG, STARTER_CATEGORIES, STARTER_PROMPTS } from './data/starterData';
+import {
+  DEFAULT_MONETIZATION_CONFIG,
+  DEFAULT_RELEASE_CONFIG,
+  STARTER_CATEGORIES,
+  STARTER_PROMPTS,
+} from './data/starterData';
 import { auth, testConnection } from './firebase';
 import {
   subscribeCategories,
+  subscribeMonetizationConfig,
   subscribePrompts,
   subscribeReleaseConfig,
 } from './services/firestoreService';
-import type { AppReleaseConfig, CategoryItem, PromptItem } from './types/prompt';
+import type {
+  AppReleaseConfig,
+  CategoryItem,
+  MonetizationConfig,
+  PromptItem,
+} from './types/prompt';
 
 function StandaloneAdminRoot() {
   const [authReady, setAuthReady] = useState(false);
@@ -17,6 +28,7 @@ function StandaloneAdminRoot() {
   const [cloudPrompts, setCloudPrompts] = useState<PromptItem[] | null>(null);
   const [cloudCategories, setCloudCategories] = useState<CategoryItem[] | null>(null);
   const [cloudRelease, setCloudRelease] = useState<AppReleaseConfig | null>(null);
+  const [cloudMonetization, setCloudMonetization] = useState<MonetizationConfig | null>(null);
 
   useEffect(() => {
     testConnection();
@@ -54,10 +66,15 @@ function StandaloneAdminRoot() {
       (cfg) => setCloudRelease(cfg),
       () => setCloudRelease(null)
     );
+    const unsubMonetization = subscribeMonetizationConfig(
+      (cfg) => setCloudMonetization(cfg),
+      () => setCloudMonetization(null)
+    );
     return () => {
       unsubPrompts();
       unsubCategories();
       unsubRelease();
+      unsubMonetization();
     };
   }, [authReady]);
 
@@ -67,6 +84,7 @@ function StandaloneAdminRoot() {
   const activeCategories =
     cloudCategories && cloudCategories.length > 0 ? cloudCategories : STARTER_CATEGORIES;
   const activeRelease = cloudRelease ?? DEFAULT_RELEASE_CONFIG;
+  const activeMonetization = cloudMonetization ?? DEFAULT_MONETIZATION_CONFIG;
 
   return (
     <AdminPanel
@@ -75,6 +93,7 @@ function StandaloneAdminRoot() {
       prompts={activePrompts}
       categories={activeCategories}
       releaseConfig={activeRelease}
+      monetization={activeMonetization}
       isUsingFallbackData={isUsingFallbackData}
       onNavigate={() => {}}
       onSimulateUpdateInApp={() => {}}

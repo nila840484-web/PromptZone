@@ -1,5 +1,5 @@
 import { APP_VERSION, APP_VERSION_CODE, ADMIN_EMAIL } from '../constants/appConfig';
-import type { AppReleaseConfig, CategoryItem, PromptItem } from '../types/prompt';
+import type { AppReleaseConfig, CategoryItem, MonetizationConfig, PromptItem } from '../types/prompt';
 
 export const STARTER_CATEGORIES: CategoryItem[] = [
   {
@@ -125,6 +125,7 @@ export const STARTER_PROMPTS: PromptItem[] = [
     savesCount: 710,
     isTrending: true,
     isNew: true,
+    isVip: true,
     authorEmail: ADMIN_EMAIL,
   },
 ];
@@ -137,5 +138,13 @@ export const DEFAULT_RELEASE_CONFIG: AppReleaseConfig = {
   releaseNotes: 'Initial PromptZone release with curated Image & Video prompts, Saved Library, and live update checker.',
   forceUpdate: false,
   updateMode: 'apk',
+  updatedBy: ADMIN_EMAIL,
+};
+
+export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
+  enabled: false,
+  directLinkUrl: '',
+  waitSeconds: 6,
+  unlockDurationHours: 24,
   updatedBy: ADMIN_EMAIL,
 };
