@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpDown,
@@ -93,12 +93,18 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   const [infoModal, setInfoModal] = useState<'about' | 'privacy' | 'help' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [columnCount, setColumnCount] = useState<number>(() => getResponsiveColumns());
+  const [visibleCount, setVisibleCount] = useState<number>(36);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onResize = () => setColumnCount(getResponsiveColumns());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  useEffect(() => {
+    setVisibleCount(36);
+  }, [activeTab, selectedCategory, onlyWithRef, searchQuery, sortBy, savedFilter, savedSearchQuery]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -157,6 +163,44 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
     }
     return list;
   }, [prompts, savedIds, savedFilter, savedSearchQuery]);
+
+  const activeFeedList = activeTab === 'saved' ? savedPromptsList : filteredPrompts;
+  const hasMorePrompts = activeFeedList.length > visibleCount;
+
+  useEffect(() => {
+    if (!hasMorePrompts) return;
+    const target = loadMoreRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => prev + 36);
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMorePrompts, visibleCount, activeTab]);
+
+  const activeFeedList = activeTab === 'saved' ? savedPromptsList : filteredPrompts;
+  const hasMorePrompts = activeFeedList.length > visibleCount;
+
+  useEffect(() => {
+    if (!hasMorePrompts) return;
+    const target = loadMoreRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => prev + 36);
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMorePrompts, visibleCount, activeTab]);
 
   const hasRemoteUpdate = releaseConfig.versionCode > APP_VERSION_CODE;
 
@@ -300,6 +344,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               : activeTypePrompts.filter(
                   (p) => p.category.toLowerCase() === cat.name.toLowerCase()
                 ).length;
+          if (count === 0) return null;
           const active = selectedCategory.toLowerCase() === cat.name.toLowerCase();
           return (
             <button
@@ -376,115 +421,130 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       );
     }
 
+    const visibleItems = items.slice(0, visibleCount);
     const columns: PromptItem[][] = Array.from({ length: columnCount }, () => []);
-    items.forEach((item, index) => {
+    visibleItems.forEach((item, index) => {
       columns[index % columnCount].push(item);
     });
 
     return (
-      <div className="flex gap-3 sm:gap-4 items-start">
-        {columns.map((colItems, colIdx) => (
-          <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
-            {colItems.map((item) => {
-              const saved = savedIds.includes(item.id);
-              const showVipBadge = Boolean(
-                item.isVip && monetization.enabled && monetization.directLinkUrl.trim()
-              );
-              return (
-                <article
-                  key={item.id}
-                  onClick={() => setSelectedPrompt(item)}
-                  className="rounded-2xl overflow-hidden bg-[#180E29] border border-white/10 hover:border-[#FF4593]/45 active:scale-[0.985] transition-all cursor-pointer group shadow-lg"
-                >
-                  <div className="relative overflow-hidden bg-[#0E071B]">
-                    <SmartImage
-                      src={item.imageUrl}
-                      alt={item.title}
-                      className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
-                        item.aspectRatio === '9:16'
-                          ? 'aspect-[9/14]'
-                          : item.aspectRatio === '1:1'
-                          ? 'aspect-square'
-                          : 'aspect-[3/4]'
-                      }`}
-                    />
-
-                    {/* Top Overlay Controls */}
-                    <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {item.type === 'video' && (
-                          <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
-                            <Clapperboard className="w-3 h-3 text-[#FF4593]" />
-                            VIDEO
-                          </span>
-                        )}
-                        {showVipBadge && (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-400/95 backdrop-blur-md text-[10px] font-bold text-[#140B24] flex items-center gap-1 shadow-sm">
-                            <Crown className="w-3 h-3" />
-                            VIP
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleSave(item.id);
-                          showToast(saved ? 'Removed from Saved' : 'Saved to your library');
-                        }}
-                        aria-label={saved ? 'Unsave prompt' : 'Save prompt'}
-                        className={`pointer-events-auto min-h-[34px] min-w-[34px] rounded-xl backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
-                          saved
-                            ? 'bg-[#FF4593] text-white'
-                            : 'bg-black/55 text-white/90 hover:bg-black/75'
+      <div className="space-y-5">
+        <div className="flex gap-3 sm:gap-4 items-start">
+          {columns.map((colItems, colIdx) => (
+            <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
+              {colItems.map((item) => {
+                const saved = savedIds.includes(item.id);
+                const showVipBadge = Boolean(
+                  item.isVip && monetization.enabled && monetization.directLinkUrl.trim()
+                );
+                return (
+                  <article
+                    key={item.id}
+                    onClick={() => setSelectedPrompt(item)}
+                    className="rounded-2xl overflow-hidden bg-[#180E29] border border-white/10 hover:border-[#FF4593]/45 active:scale-[0.985] transition-all cursor-pointer group shadow-lg"
+                  >
+                    <div className="relative overflow-hidden bg-[#0E071B]">
+                      <SmartImage
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                          item.aspectRatio === '9:16'
+                            ? 'aspect-[9/14]'
+                            : item.aspectRatio === '1:1'
+                            ? 'aspect-square'
+                            : 'aspect-[3/4]'
                         }`}
-                      >
-                        <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
-                      </button>
-                    </div>
+                      />
 
-                    {/* Video Play Center Icon */}
-                    {item.type === 'video' && (
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="w-10 h-10 rounded-full bg-black/50 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white">
-                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                      {/* Top Overlay Controls */}
+                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {item.type === 'video' && (
+                            <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
+                              <Clapperboard className="w-3 h-3 text-[#FF4593]" />
+                              VIDEO
+                            </span>
+                          )}
+                          {showVipBadge && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-400/95 backdrop-blur-md text-[10px] font-bold text-[#140B24] flex items-center gap-1 shadow-sm">
+                              <Crown className="w-3 h-3" />
+                              VIP
+                            </span>
+                          )}
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSave(item.id);
+                            showToast(saved ? 'Removed from Saved' : 'Saved to your library');
+                          }}
+                          aria-label={saved ? 'Unsave prompt' : 'Save prompt'}
+                          className={`pointer-events-auto min-h-[34px] min-w-[34px] rounded-xl backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
+                            saved
+                              ? 'bg-[#FF4593] text-white'
+                              : 'bg-black/55 text-white/90 hover:bg-black/75'
+                          }`}
+                        >
+                          <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
+                        </button>
                       </div>
-                    )}
 
-                    {/* Bottom Gradient Scrim on Image */}
-                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 via-black/25 to-transparent pointer-events-none" />
-                  </div>
+                      {/* Video Play Center Icon */}
+                      {item.type === 'video' && (
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="w-10 h-10 rounded-full bg-black/50 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white">
+                            <Play className="w-4 h-4 fill-current ml-0.5" />
+                          </div>
+                        </div>
+                      )}
 
-                  {/* Clean Card Footer */}
-                  <div className="p-2.5 sm:p-3 space-y-1">
-                    <h3 className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
-                      {item.title}
-                    </h3>
-                    <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-white/55 truncate">
-                      <span className="truncate">{item.category}</span>
-                      {item.duration && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="shrink-0">{item.duration}</span>
-                        </>
-                      )}
-                      {item.hasReference && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#FF9E2C] font-medium shrink-0">
-                            REF{item.referenceCount > 1 ? ` x${item.referenceCount}` : ''}
-                          </span>
-                        </>
-                      )}
+                      {/* Bottom Gradient Scrim on Image */}
+                      <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 via-black/25 to-transparent pointer-events-none" />
                     </div>
-                  </div>
-                </article>
-              );
-            })}
+
+                    {/* Clean Card Footer */}
+                    <div className="p-2.5 sm:p-3 space-y-1">
+                      <h3 className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
+                        {item.title}
+                      </h3>
+                      <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-white/55 truncate">
+                        <span className="truncate">{item.category}</span>
+                        {item.duration && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="shrink-0">{item.duration}</span>
+                          </>
+                        )}
+                        {item.hasReference && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#FF9E2C] font-medium shrink-0">
+                              REF{item.referenceCount > 1 ? ` x${item.referenceCount}` : ''}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+
+        {items.length > visibleCount && (
+          <div ref={loadMoreRef} className="pt-2 pb-4 flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 36)}
+              className="px-6 py-3 rounded-2xl bg-[#180E29] border border-white/15 hover:border-[#FF4593]/50 text-xs font-semibold text-white cursor-pointer transition-colors"
+            >
+              Load More ({items.length - visibleCount} remaining)
+            </button>
           </div>
-        ))}
+        )}
       </div>
     );
   };

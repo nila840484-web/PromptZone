@@ -7,13 +7,16 @@ import {
   Copy,
   Crown,
   Database,
+  Download,
   Edit3,
   ExternalLink,
+  FileUp,
   FolderPlus,
   LogIn,
   LogOut,
   Plus,
   Rocket,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -29,6 +32,7 @@ import {
 } from '../constants/appConfig';
 import { auth, googleProvider } from '../firebase';
 import {
+  bulkImportPromptsToCloud,
   removeCategory,
   removePrompt,
   saveCategory,
@@ -47,6 +51,7 @@ import type {
   PromptType,
   UpdateMode,
 } from '../types/prompt';
+import { parsePromptsFromTxt } from '../utils/txtPromptParser';
 import { SmartImage } from './SmartImage';
 
 interface AdminPanelProps {
@@ -61,7 +66,7 @@ interface AdminPanelProps {
   onSimulateUpdateInApp: () => void;
 }
 
-type AdminTab = 'prompts' | 'categories' | 'updates' | 'monetization' | 'deploy';
+type AdminTab = 'prompts' | 'import' | 'categories' | 'monetization' | 'updates' | 'deploy';
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   standaloneMode = false,
@@ -116,6 +121,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [mDirectLink, setMDirectLink] = useState(monetization.directLinkUrl);
   const [mWaitSeconds, setMWaitSeconds] = useState(monetization.waitSeconds);
   const [mUnlockHours, setMUnlockHours] = useState(monetization.unlockDurationHours);
+
+  // Prompt List Search & Pagination State
+  const [promptSearch, setPromptSearch] = useState('');
+  const [promptListLimit, setPromptListLimit] = useState(40);
+
+  // Bulk TXT Importer State
+  const [txtSource, setTxtSource] = useState('');
+  const [txtMarkVip, setTxtMarkVip] = useState(true);
+  const [txtAutoTitle, setTxtAutoTitle] = useState(true);
+  const [txtSmartCat, setTxtSmartCat] = useState(true);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
+
+  // Prompt List Search & Pagination State
+  const [promptSearch, setPromptSearch] = useState('');
+  const [promptListLimit, setPromptListLimit] = useState(40);
+
+  // Bulk TXT Importer State
+  const [txtSource, setTxtSource] = useState('');
+  const [txtMarkVip, setTxtMarkVip] = useState(true);
+  const [txtAutoTitle, setTxtAutoTitle] = useState(true);
+  const [txtSmartCat, setTxtSmartCat] = useState(true);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
 
   useEffect(() => {
     setRVersion(releaseConfig.currentVersion);
@@ -362,6 +389,170 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const parsedTxtPreview = React.useMemo(() => {
+    if (!txtSource.trim()) return null;
+    return parsePromptsFromTxt(txtSource, {
+      markAllVip: txtMarkVip,
+      autoTitle: txtAutoTitle,
+      smartCategory: txtSmartCat,
+      authorEmail: user?.email || ADMIN_EMAIL,
+    });
+  }, [txtSource, txtMarkVip, txtAutoTitle, txtSmartCat, user?.email]);
+
+  const filteredAdminPrompts = React.useMemo(() => {
+    const q = promptSearch.trim().toLowerCase();
+    if (!q) return prompts;
+    return prompts.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.promptText.toLowerCase().includes(q)
+    );
+  }, [prompts, promptSearch]);
+
+  const handleTxtFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setTxtSource(content);
+      notify(`Loaded "${file.name}" for preview.`);
+    } catch {
+      notify('Could not read the selected .txt file.');
+    }
+  };
+
+  const handleBulkPublishCloud = async () => {
+    if (!parsedTxtPreview || parsedTxtPreview.prompts.length === 0) {
+      notify('No valid prompts found in the TXT input.');
+      return;
+    }
+    setBusy(true);
+    setImportProgress({ done: 0, total: parsedTxtPreview.prompts.length });
+    try {
+      const result = await bulkImportPromptsToCloud(
+        parsedTxtPreview.prompts,
+        txtSmartCat ? parsedTxtPreview.categories : [],
+        user?.email || ADMIN_EMAIL,
+        (done, total) => setImportProgress({ done, total })
+      );
+      notify(
+        `Published ${result.importedPrompts} prompts & ${result.importedCategories} categories live to Firebase!`
+      );
+      setTxtSource('');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Bulk import failed');
+    } finally {
+      setBusy(false);
+      setImportProgress(null);
+    }
+  };
+
+  const handleDownloadCatalogJson = () => {
+    if (!parsedTxtPreview || parsedTxtPreview.prompts.length === 0) return;
+    const blob = new Blob(
+      [
+        JSON.stringify({
+          version: new Date().toISOString().slice(0, 10),
+          categories: parsedTxtPreview.categories,
+          prompts: parsedTxtPreview.prompts,
+        }),
+      ],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'catalog.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('Downloaded catalog.json bundle!');
+  };
+
+  const parsedTxtPreview = React.useMemo(() => {
+    if (!txtSource.trim()) return null;
+    return parsePromptsFromTxt(txtSource, {
+      markAllVip: txtMarkVip,
+      autoTitle: txtAutoTitle,
+      smartCategory: txtSmartCat,
+      authorEmail: user?.email || ADMIN_EMAIL,
+    });
+  }, [txtSource, txtMarkVip, txtAutoTitle, txtSmartCat, user?.email]);
+
+  const filteredAdminPrompts = React.useMemo(() => {
+    const q = promptSearch.trim().toLowerCase();
+    if (!q) return prompts;
+    return prompts.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.promptText.toLowerCase().includes(q)
+    );
+  }, [prompts, promptSearch]);
+
+  const handleTxtFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setTxtSource(content);
+      notify(`Loaded "${file.name}" for preview.`);
+    } catch {
+      notify('Could not read the selected .txt file.');
+    }
+  };
+
+  const handleBulkPublishCloud = async () => {
+    if (!parsedTxtPreview || parsedTxtPreview.prompts.length === 0) {
+      notify('No valid prompts found in the TXT input.');
+      return;
+    }
+    setBusy(true);
+    setImportProgress({ done: 0, total: parsedTxtPreview.prompts.length });
+    try {
+      const result = await bulkImportPromptsToCloud(
+        parsedTxtPreview.prompts,
+        txtSmartCat ? parsedTxtPreview.categories : [],
+        user?.email || ADMIN_EMAIL,
+        (done, total) => setImportProgress({ done, total })
+      );
+      notify(
+        `Published ${result.importedPrompts} prompts & ${result.importedCategories} categories live to Firebase!`
+      );
+      setTxtSource('');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Bulk import failed');
+    } finally {
+      setBusy(false);
+      setImportProgress(null);
+    }
+  };
+
+  const handleDownloadCatalogJson = () => {
+    if (!parsedTxtPreview || parsedTxtPreview.prompts.length === 0) return;
+    const blob = new Blob(
+      [
+        JSON.stringify({
+          version: new Date().toISOString().slice(0, 10),
+          categories: parsedTxtPreview.categories,
+          prompts: parsedTxtPreview.prompts,
+        }),
+      ],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'catalog.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('Downloaded catalog.json bundle!');
+  };
+
   // Unauthenticated Gate
   if (!user) {
     return (
@@ -565,6 +756,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {(
             [
               { id: 'prompts', label: 'Prompts Manager', icon: Plus },
+              { id: 'import', label: 'Bulk Import (.TXT)', icon: FileUp },
               { id: 'categories', label: 'Categories', icon: FolderPlus },
               { id: 'monetization', label: 'VIP & Adsterra Ads', icon: Crown },
               { id: 'updates', label: 'App Updates & APK', icon: Rocket },
@@ -814,13 +1006,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
             {/* Prompt List */}
             <div className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h2 className="text-lg font-bold font-display">
-                  Published Prompts ({prompts.length})
+                  Published Prompts ({filteredAdminPrompts.length})
                 </h2>
+                <div className="flex items-center gap-2 rounded-xl bg-[#140B24] border border-white/10 px-3 py-1.5 w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-white/45 shrink-0" />
+                  <input
+                    type="text"
+                    value={promptSearch}
+                    onChange={(e) => {
+                      setPromptSearch(e.target.value);
+                      setPromptListLimit(40);
+                    }}
+                    placeholder="Search title, category..."
+                    className="w-full bg-transparent text-xs text-white placeholder:text-white/40 focus:outline-none"
+                  />
+                </div>
               </div>
               <div className="space-y-3">
-                {prompts.map((item) => (
+                {filteredAdminPrompts.slice(0, promptListLimit).map((item) => (
                   <div
                     key={item.id}
                     className="rounded-2xl bg-[#140B24] border border-white/10 p-3.5 flex items-center gap-3.5"
@@ -881,7 +1086,189 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   </div>
                 ))}
+
+                {filteredAdminPrompts.length > promptListLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setPromptListLimit((prev) => prev + 40)}
+                    className="w-full py-3 rounded-2xl bg-[#180E29] border border-white/10 text-xs font-semibold text-white/85 hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    Show More ({filteredAdminPrompts.length - promptListLimit} remaining)
+                  </button>
+                )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: BULK TXT IMPORTER */}
+        {tab === 'import' && (
+          <div className="grid lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-6 rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold font-display flex items-center gap-2">
+                  <FileUp className="w-5 h-5 text-[#FF9E2C]" />
+                  Bulk Import from .TXT File
+                </h2>
+                <p className="text-xs text-white/65 mt-1">
+                  Upload any prompt collection <code className="text-[#FF9E2C]">.txt</code> file
+                  (with Title, Category, Prompt, Thumbnail URL, and optional Video Link) to import
+                  dozens or hundreds of prompts in one click.
+                </p>
+              </div>
+
+              <label className="block rounded-2xl border-2 border-dashed border-white/15 hover:border-[#FF4593]/60 bg-[#0D061A] p-5 text-center cursor-pointer transition-colors">
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  onChange={handleTxtFileUpload}
+                  className="hidden"
+                />
+                <FileUp className="w-7 h-7 text-[#FF9E2C] mx-auto mb-2" />
+                <p className="text-sm font-semibold text-white">Choose .TXT File</p>
+                <p className="text-[11px] text-white/50 mt-0.5">
+                  Or paste raw TXT prompt blocks below
+                </p>
+              </label>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-white/70">Paste TXT Content (optional)</label>
+                <textarea
+                  rows={6}
+                  value={txtSource}
+                  onChange={(e) => setTxtSource(e.target.value)}
+                  placeholder={`======================================================================\nTitle: Image 1 (ID: 4114)\nCategory: Image Prompt | Featured\nPrompt: ...\nImage/Video Thumbnail URL: https://...\nVideo Link: নেই`}
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <label className="flex items-center gap-2.5 cursor-pointer text-amber-300 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={txtMarkVip}
+                    onChange={(e) => setTxtMarkVip(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  Mark ALL imported prompts as VIP (Watch Ad to Unlock)
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer text-white/85">
+                  <input
+                    type="checkbox"
+                    checked={txtAutoTitle}
+                    onChange={(e) => setTxtAutoTitle(e.target.checked)}
+                    className="accent-[#FF4593]"
+                  />
+                  Auto-generate readable titles when title is generic (Image 1, Video 2...)
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer text-white/85">
+                  <input
+                    type="checkbox"
+                    checked={txtSmartCat}
+                    onChange={(e) => setTxtSmartCat(e.target.checked)}
+                    className="accent-[#FF4593]"
+                  />
+                  Auto-organize into smart categories &amp; create missing category circles
+                </label>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6 rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4">
+              <h3 className="text-base font-bold font-display">Parsed Preview &amp; Publish</h3>
+
+              {!parsedTxtPreview ? (
+                <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-8 text-center text-xs text-white/55">
+                  Select or paste a <code className="text-[#FF9E2C]">.txt</code> file on the left to
+                  preview detected Image/Video prompts, Video Links, and Categories.
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3 text-center">
+                      <p className="text-lg font-bold font-mono text-white">
+                        {parsedTxtPreview.stats.total}
+                      </p>
+                      <p className="text-[11px] text-white/55">Total Found</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3 text-center">
+                      <p className="text-lg font-bold font-mono text-[#FF9E2C]">
+                        {parsedTxtPreview.stats.imageCount}
+                      </p>
+                      <p className="text-[11px] text-white/55">Image</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3 text-center">
+                      <p className="text-lg font-bold font-mono text-[#FF4593]">
+                        {parsedTxtPreview.stats.videoCount}
+                      </p>
+                      <p className="text-[11px] text-white/55">Video</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3 text-center">
+                      <p className="text-lg font-bold font-mono text-emerald-400">
+                        {parsedTxtPreview.stats.withVideoUrlCount}
+                      </p>
+                      <p className="text-[11px] text-white/55">MP4 Links</p>
+                    </div>
+                  </div>
+
+                  {parsedTxtPreview.stats.total > 250 && (
+                    <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 p-3 text-xs text-amber-200 leading-relaxed">
+                      Large file detected ({parsedTxtPreview.stats.total} prompts). For best speed
+                      &amp; free Firebase quota savings, upload up to 200 new prompts at a time via
+                      Cloud or download <code>catalog.json</code> for massive offline APK bundles.
+                    </div>
+                  )}
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {parsedTxtPreview.prompts.slice(0, 6).map((p) => (
+                      <div
+                        key={p.id}
+                        className="rounded-xl bg-[#0D061A] border border-white/10 p-2.5 flex items-center gap-3"
+                      >
+                        <SmartImage
+                          src={p.imageUrl}
+                          alt={p.title}
+                          className="w-10 h-12 rounded-lg object-cover shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-white truncate">{p.title}</p>
+                          <p className="text-[11px] text-white/55 truncate">
+                            {p.type.toUpperCase()} · {p.category}
+                            {p.videoUrl ? ' · MP4 Ready' : ''}
+                            {p.isVip ? ' · VIP' : ''}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {importProgress && (
+                    <div className="rounded-xl bg-[#0D061A] border border-[#FF4593]/40 p-3 text-xs text-white/85 font-mono">
+                      Publishing batch: {importProgress.done} / {importProgress.total} prompts...
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    <button
+                      type="button"
+                      disabled={busy || parsedTxtPreview.prompts.length === 0}
+                      onClick={handleBulkPublishCloud}
+                      className="flex-1 min-w-[200px] min-h-[46px] px-5 rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {busy
+                        ? 'Publishing to Cloud...'
+                        : `Publish ${parsedTxtPreview.prompts.length} Prompts Live`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadCatalogJson}
+                      className="min-h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 text-[#FF9E2C]" />
+                      Download JSON
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}

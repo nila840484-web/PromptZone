@@ -21,6 +21,7 @@ import type {
   MonetizationConfig,
   PromptItem,
 } from './types/prompt';
+import { fetchBundledCatalog, mergeCategories, mergePrompts } from './utils/catalogLoader';
 
 function StandaloneAdminRoot() {
   const [authReady, setAuthReady] = useState(false);
@@ -29,6 +30,20 @@ function StandaloneAdminRoot() {
   const [cloudCategories, setCloudCategories] = useState<CategoryItem[] | null>(null);
   const [cloudRelease, setCloudRelease] = useState<AppReleaseConfig | null>(null);
   const [cloudMonetization, setCloudMonetization] = useState<MonetizationConfig | null>(null);
+  const [bundledPrompts, setBundledPrompts] = useState<PromptItem[]>([]);
+  const [bundledCategories, setBundledCategories] = useState<CategoryItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchBundledCatalog().then((catalog) => {
+      if (!active || !catalog) return;
+      setBundledPrompts(catalog.prompts);
+      setBundledCategories(catalog.categories);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     testConnection();
@@ -78,11 +93,14 @@ function StandaloneAdminRoot() {
     };
   }, [authReady]);
 
-  const isUsingFallbackData = cloudPrompts !== null && cloudPrompts.length === 0;
-  const activePrompts =
-    cloudPrompts && cloudPrompts.length > 0 ? cloudPrompts : STARTER_PROMPTS;
-  const activeCategories =
-    cloudCategories && cloudCategories.length > 0 ? cloudCategories : STARTER_CATEGORIES;
+  const isUsingFallbackData =
+    cloudPrompts !== null && cloudPrompts.length === 0 && bundledPrompts.length === 0;
+  const activePrompts = mergePrompts(cloudPrompts, bundledPrompts, STARTER_PROMPTS);
+  const activeCategories = mergeCategories(
+    cloudCategories,
+    bundledCategories,
+    STARTER_CATEGORIES
+  );
   const activeRelease = cloudRelease ?? DEFAULT_RELEASE_CONFIG;
   const activeMonetization = cloudMonetization ?? DEFAULT_MONETIZATION_CONFIG;
 
