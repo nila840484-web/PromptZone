@@ -183,25 +183,6 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
     return () => observer.disconnect();
   }, [hasMorePrompts, visibleCount, activeTab]);
 
-  const activeFeedList = activeTab === 'saved' ? savedPromptsList : filteredPrompts;
-  const hasMorePrompts = activeFeedList.length > visibleCount;
-
-  useEffect(() => {
-    if (!hasMorePrompts) return;
-    const target = loadMoreRef.current;
-    if (!target || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisibleCount((prev) => prev + 36);
-        }
-      },
-      { rootMargin: '400px 0px' }
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [hasMorePrompts, visibleCount, activeTab]);
-
   const hasRemoteUpdate = releaseConfig.versionCode > APP_VERSION_CODE;
 
   const handleShareApp = async () => {

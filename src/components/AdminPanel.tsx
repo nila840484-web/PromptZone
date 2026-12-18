@@ -133,17 +133,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [txtSmartCat, setTxtSmartCat] = useState(true);
   const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
 
-  // Prompt List Search & Pagination State
-  const [promptSearch, setPromptSearch] = useState('');
-  const [promptListLimit, setPromptListLimit] = useState(40);
-
-  // Bulk TXT Importer State
-  const [txtSource, setTxtSource] = useState('');
-  const [txtMarkVip, setTxtMarkVip] = useState(true);
-  const [txtAutoTitle, setTxtAutoTitle] = useState(true);
-  const [txtSmartCat, setTxtSmartCat] = useState(true);
-  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
-
   useEffect(() => {
     setRVersion(releaseConfig.currentVersion);
     setRCode(releaseConfig.versionCode);
@@ -387,88 +376,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     } finally {
       setBusy(false);
     }
-  };
-
-  const parsedTxtPreview = React.useMemo(() => {
-    if (!txtSource.trim()) return null;
-    return parsePromptsFromTxt(txtSource, {
-      markAllVip: txtMarkVip,
-      autoTitle: txtAutoTitle,
-      smartCategory: txtSmartCat,
-      authorEmail: user?.email || ADMIN_EMAIL,
-    });
-  }, [txtSource, txtMarkVip, txtAutoTitle, txtSmartCat, user?.email]);
-
-  const filteredAdminPrompts = React.useMemo(() => {
-    const q = promptSearch.trim().toLowerCase();
-    if (!q) return prompts;
-    return prompts.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.promptText.toLowerCase().includes(q)
-    );
-  }, [prompts, promptSearch]);
-
-  const handleTxtFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const content = await file.text();
-      setTxtSource(content);
-      notify(`Loaded "${file.name}" for preview.`);
-    } catch {
-      notify('Could not read the selected .txt file.');
-    }
-  };
-
-  const handleBulkPublishCloud = async () => {
-    if (!parsedTxtPreview || parsedTxtPreview.prompts.length === 0) {
-      notify('No valid prompts found in the TXT input.');
-      return;
-    }
-    setBusy(true);
-    setImportProgress({ done: 0, total: parsedTxtPreview.prompts.length });
-    try {
-      const result = await bulkImportPromptsToCloud(
-        parsedTxtPreview.prompts,
-        txtSmartCat ? parsedTxtPreview.categories : [],
-        user?.email || ADMIN_EMAIL,
-        (done, total) => setImportProgress({ done, total })
-      );
-      notify(
-        `Published ${result.importedPrompts} prompts & ${result.importedCategories} categories live to Firebase!`
-      );
-      setTxtSource('');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Bulk import failed');
-    } finally {
-      setBusy(false);
-      setImportProgress(null);
-    }
-  };
-
-  const handleDownloadCatalogJson = () => {
-    if (!parsedTxtPreview || parsedTxtPreview.prompts.length === 0) return;
-    const blob = new Blob(
-      [
-        JSON.stringify({
-          version: new Date().toISOString().slice(0, 10),
-          categories: parsedTxtPreview.categories,
-          prompts: parsedTxtPreview.prompts,
-        }),
-      ],
-      { type: 'application/json' }
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'catalog.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    notify('Downloaded catalog.json bundle!');
   };
 
   const parsedTxtPreview = React.useMemo(() => {

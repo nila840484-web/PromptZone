@@ -34,7 +34,6 @@ import type {
   PromptItem,
 } from './types/prompt';
 import { fetchBundledCatalog, mergeCategories, mergePrompts } from './utils/catalogLoader';
-import { fetchBundledCatalog, mergeCategories, mergePrompts } from './utils/catalogLoader';
 
 function resolveInitialRoute(isNative: boolean): AppRoute {
   if (isNative) return 'app';
@@ -64,8 +63,6 @@ function PromptZoneRoot() {
   const [cloudMonetization, setCloudMonetization] = useState<MonetizationConfig | null>(null);
   const [bundledPrompts, setBundledPrompts] = useState<PromptItem[]>([]);
   const [bundledCategories, setBundledCategories] = useState<CategoryItem[]>([]);
-  const [bundledPrompts, setBundledPrompts] = useState<PromptItem[]>([]);
-  const [bundledCategories, setBundledCategories] = useState<CategoryItem[]>([]);
 
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
@@ -79,19 +76,6 @@ function PromptZoneRoot() {
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [simulatedUpdate, setSimulatedUpdate] = useState(false);
   const [showSplash, setShowSplash] = useState<boolean>(() => resolveInitialRoute(isNativeApp) === 'app');
-
-  // Load offline/static prompt catalog bundle once on mount
-  useEffect(() => {
-    let active = true;
-    fetchBundledCatalog().then((catalog) => {
-      if (!active || !catalog) return;
-      setBundledPrompts(catalog.prompts);
-      setBundledCategories(catalog.categories);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Load offline/static prompt catalog bundle once on mount
   useEffect(() => {
