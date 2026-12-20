@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 
 interface SmartImageProps {
@@ -7,8 +7,12 @@ interface SmartImageProps {
   className?: string;
 }
 
-export const SmartImage: React.FC<SmartImageProps> = ({ src, alt, className = '' }) => {
+export const SmartImage: React.FC<SmartImageProps> = React.memo(({ src, alt, className = '' }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -27,8 +31,11 @@ export const SmartImage: React.FC<SmartImageProps> = ({ src, alt, className = ''
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       className={className}
     />
   );
-};
+});
+
+SmartImage.displayName = 'SmartImage';

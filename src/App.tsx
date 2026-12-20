@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminPanel } from './components/AdminPanel';
@@ -51,16 +51,50 @@ function detectNativePlatform(): boolean {
   }
 }
 
+const MONETIZATION_CACHE_KEY = 'pz_monetization_cache';
+
+function readCachedMonetization(): MonetizationConfig | null {
+  try {
+    const raw = localStorage.getItem(MONETIZATION_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MonetizationConfig>;
+    if (typeof parsed.enabled !== 'boolean') return null;
+    return {
+      enabled: parsed.enabled,
+      directLinkUrl: typeof parsed.directLinkUrl === 'string' ? parsed.directLinkUrl : '',
+      waitSeconds:
+        typeof parsed.waitSeconds === 'number' && parsed.waitSeconds >= 3
+          ? parsed.waitSeconds
+          : DEFAULT_MONETIZATION_CONFIG.waitSeconds,
+      unlockDurationHours:
+        typeof parsed.unlockDurationHours === 'number' && parsed.unlockDurationHours >= 1
+          ? parsed.unlockDurationHours
+          : DEFAULT_MONETIZATION_CONFIG.unlockDurationHours,
+      updatedBy: typeof parsed.updatedBy === 'string' ? parsed.updatedBy : DEFAULT_MONETIZATION_CONFIG.updatedBy,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function PromptZoneRoot() {
   const isNativeApp = detectNativePlatform();
   const [route, setRoute] = useState<AppRoute>(() => resolveInitialRoute(isNativeApp));
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
 
   const [cloudPrompts, setCloudPrompts] = useState<PromptItem[] | null>(null);
   const [cloudCategories, setCloudCategories] = useState<CategoryItem[] | null>(null);
   const [cloudRelease, setCloudRelease] = useState<AppReleaseConfig | null>(null);
-  const [cloudMonetization, setCloudMonetization] = useState<MonetizationConfig | null>(null);
+  const [cloudMonetization, setCloudMonetization] = useState<MonetizationConfig | null>(() =>
+    readCachedMonetization()
+  );
+  const [monetizationResolved, setMonetizationResolved] = useState<boolean>(() =>
+    Boolean(readCachedMonetization())
+  );
   const [bundledPrompts, setBundledPrompts] = useState<PromptItem[]>([]);
   const [bundledCategories, setBundledCategories] = useState<CategoryItem[]>([]);
 
@@ -131,8 +165,19 @@ function PromptZoneRoot() {
       () => setCloudRelease(null)
     );
     const unsubMonetization = subscribeMonetizationConfig(
-      (cfg) => setCloudMonetization(cfg),
-      () => setCloudMonetization(null)
+      (cfg) => {
+        setCloudMonetization(cfg);
+        setMonetizationResolved(true);
+        try {
+          localStorage.setItem(MONETIZATION_CACHE_KEY, JSON.stringify(cfg));
+        } catch {
+          // Ignore storage quota errors
+        }
+      },
+      () => {
+        // Keep cached monetization on transient/offline errors instead of disabling VIP lock
+        setMonetizationResolved(true);
+      }
     );
     return () => {
       unsubPrompts();
@@ -141,6 +186,18 @@ function PromptZoneRoot() {
       unsubMonetization();
     };
   }, [authReady]);
+
+  // Live online/offline listener for strict VIP ad gating
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Browser history sync
   useEffect(() => {
@@ -187,11 +244,13 @@ function PromptZoneRoot() {
 
   const isUsingFallbackData =
     cloudPrompts !== null && cloudPrompts.length === 0 && bundledPrompts.length === 0;
-  const activePrompts = mergePrompts(cloudPrompts, bundledPrompts, STARTER_PROMPTS);
-  const activeCategories = mergeCategories(
-    cloudCategories,
-    bundledCategories,
-    STARTER_CATEGORIES
+  const activePrompts = useMemo(
+    () => mergePrompts(cloudPrompts, bundledPrompts, STARTER_PROMPTS),
+    [cloudPrompts, bundledPrompts]
+  );
+  const activeCategories = useMemo(
+    () => mergeCategories(cloudCategories, bundledCategories, STARTER_CATEGORIES),
+    [cloudCategories, bundledCategories]
   );
   const activeRelease = cloudRelease ?? DEFAULT_RELEASE_CONFIG;
   const activeMonetization = cloudMonetization ?? DEFAULT_MONETIZATION_CONFIG;
@@ -225,6 +284,8 @@ function PromptZoneRoot() {
           categories={activeCategories}
           releaseConfig={activeRelease}
           monetization={activeMonetization}
+          monetizationResolved={monetizationResolved}
+          isOnline={isOnline}
           savedIds={savedIds}
           isNativeApp={isNativeApp}
           onToggleSave={toggleSavePrompt}

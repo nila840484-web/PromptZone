@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpDown,
@@ -40,6 +40,8 @@ interface MobileAppShellProps {
   categories: CategoryItem[];
   releaseConfig: AppReleaseConfig;
   monetization: MonetizationConfig;
+  monetizationResolved: boolean;
+  isOnline: boolean;
   savedIds: string[];
   isNativeApp: boolean;
   onToggleSave: (promptId: string) => void;
@@ -47,6 +49,111 @@ interface MobileAppShellProps {
   onNavigate: (route: AppRoute) => void;
   onTriggerUpdateCheck: () => void;
 }
+
+const FEED_PAGE_SIZE = 24;
+
+interface PromptCardProps {
+  item: PromptItem;
+  saved: boolean;
+  showVipBadge: boolean;
+  onSelect: (item: PromptItem) => void;
+  onToggleSaveItem: (itemId: string, currentlySaved: boolean) => void;
+}
+
+const PromptCard: React.FC<PromptCardProps> = React.memo(
+  ({ item, saved, showVipBadge, onSelect, onToggleSaveItem }) => (
+    <article
+      onClick={() => onSelect(item)}
+      className="rounded-2xl overflow-hidden bg-[#180E29] border border-white/10 active:scale-[0.985] transition-transform cursor-pointer group"
+    >
+      <div className="relative overflow-hidden bg-[#0E071B]">
+        <SmartImage
+          src={item.imageUrl}
+          alt={item.title}
+          className={`w-full object-cover ${
+            item.aspectRatio === '9:16'
+              ? 'aspect-[9/14]'
+              : item.aspectRatio === '1:1'
+              ? 'aspect-square'
+              : 'aspect-[3/4]'
+          }`}
+        />
+
+        {/* Top Overlay Controls (solid dark pills avoid costly WebView backdrop-blur) */}
+        <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {item.type === 'video' && (
+              <span className="px-2 py-0.5 rounded-md bg-black/75 text-[10px] font-semibold text-white flex items-center gap-1">
+                <Clapperboard className="w-3 h-3 text-[#FF4593]" />
+                VIDEO
+              </span>
+            )}
+            {showVipBadge && (
+              <span className="px-2 py-0.5 rounded-md bg-amber-400 text-[10px] font-bold text-[#140B24] flex items-center gap-1">
+                <Crown className="w-3 h-3" />
+                VIP
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSaveItem(item.id, saved);
+            }}
+            aria-label={saved ? 'Unsave prompt' : 'Save prompt'}
+            className={`pointer-events-auto min-h-[34px] min-w-[34px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+              saved
+                ? 'bg-[#FF4593] text-white'
+                : 'bg-black/70 text-white/90 active:bg-black/90'
+            }`}
+          >
+            <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
+          </button>
+        </div>
+
+        {/* Video Play Center Icon */}
+        {item.type === 'video' && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="w-10 h-10 rounded-full bg-black/65 border border-white/25 flex items-center justify-center text-white">
+              <Play className="w-4 h-4 fill-current ml-0.5" />
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Gradient Scrim on Image */}
+        <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
+      </div>
+
+      {/* Clean Card Footer */}
+      <div className="p-2.5 sm:p-3 space-y-1">
+        <h3 className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
+          {item.title}
+        </h3>
+        <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-white/55 truncate">
+          <span className="truncate">{item.category}</span>
+          {item.duration && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">{item.duration}</span>
+            </>
+          )}
+          {item.hasReference && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#FF9E2C] font-medium shrink-0">
+                REF{item.referenceCount > 1 ? ` x${item.referenceCount}` : ''}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+    </article>
+  )
+);
+
+PromptCard.displayName = 'PromptCard';
 
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
@@ -67,6 +174,8 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   categories,
   releaseConfig,
   monetization,
+  monetizationResolved,
+  isOnline,
   savedIds,
   isNativeApp,
   onToggleSave,
@@ -93,7 +202,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   const [infoModal, setInfoModal] = useState<'about' | 'privacy' | 'help' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [columnCount, setColumnCount] = useState<number>(() => getResponsiveColumns());
-  const [visibleCount, setVisibleCount] = useState<number>(36);
+  const [visibleCount, setVisibleCount] = useState<number>(FEED_PAGE_SIZE);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -103,43 +212,68 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   }, []);
 
   useEffect(() => {
-    setVisibleCount(36);
+    setVisibleCount(FEED_PAGE_SIZE);
   }, [activeTab, selectedCategory, onlyWithRef, searchQuery, sortBy, savedFilter, savedSearchQuery]);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2600);
-  };
+  }, []);
+
+  const handleSelectPrompt = useCallback((item: PromptItem) => {
+    setSelectedPrompt(item);
+  }, []);
+
+  const handleToggleSaveCard = useCallback(
+    (itemId: string, currentlySaved: boolean) => {
+      onToggleSave(itemId);
+      showToast(currentlySaved ? 'Removed from Saved' : 'Saved to your library');
+    },
+    [onToggleSave, showToast]
+  );
+
+  const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
 
   const imagePrompts = useMemo(() => prompts.filter((p) => p.type === 'image'), [prompts]);
   const videoPrompts = useMemo(() => prompts.filter((p) => p.type === 'video'), [prompts]);
 
   const activeTypePrompts = activeTab === 'video' ? videoPrompts : imagePrompts;
 
-  const filteredPrompts = useMemo(() => {
-    let list = [...activeTypePrompts];
-    if (selectedCategory === 'with-ref' || onlyWithRef) {
-      list = list.filter((p) => p.hasReference);
-    } else if (selectedCategory === 'trending') {
-      list = list.filter((p) => p.isTrending);
-    } else if (selectedCategory !== 'all') {
-      list = list.filter(
-        (p) => p.category.toLowerCase() === selectedCategory.toLowerCase()
-      );
+  // Single-pass category count computation (avoids scanning 3,800+ prompts inside render loop)
+  const activeTypeCounts = useMemo(() => {
+    const byCategory = new Map<string, number>();
+    let withRef = 0;
+    let trending = 0;
+    for (const p of activeTypePrompts) {
+      if (p.hasReference) withRef++;
+      if (p.isTrending) trending++;
+      const key = p.category.toLowerCase();
+      byCategory.set(key, (byCategory.get(key) || 0) + 1);
     }
+    return { byCategory, withRef, trending };
+  }, [activeTypePrompts]);
 
+  const filteredPrompts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          p.promptText.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q))
+    const catLower = selectedCategory.toLowerCase();
+    const list = activeTypePrompts.filter((p) => {
+      if (selectedCategory === 'with-ref' || onlyWithRef) {
+        if (!p.hasReference) return false;
+      } else if (selectedCategory === 'trending') {
+        if (!p.isTrending) return false;
+      } else if (selectedCategory !== 'all') {
+        if (p.category.toLowerCase() !== catLower) return false;
+      }
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.promptText.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.tags.some((t) => t.toLowerCase().includes(q))
       );
-    }
+    });
 
     if (sortBy === 'popular') {
       list.sort((a, b) => b.savesCount - a.savesCount);
@@ -147,22 +281,35 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
     return list;
   }, [activeTypePrompts, selectedCategory, onlyWithRef, searchQuery, sortBy]);
 
+  const savedCounts = useMemo(() => {
+    let image = 0;
+    let video = 0;
+    for (const p of prompts) {
+      if (!savedIdSet.has(p.id)) continue;
+      if (p.type === 'video') video++;
+      else image++;
+    }
+    return { image, video };
+  }, [prompts, savedIdSet]);
+
   const savedPromptsList = useMemo(() => {
-    let list = prompts.filter((p) => savedIds.includes(p.id));
-    if (savedFilter !== 'all') {
-      list = list.filter((p) => p.type === savedFilter);
-    }
     const q = savedSearchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          p.promptText.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q)
+    return prompts.filter((p) => {
+      if (!savedIdSet.has(p.id)) return false;
+      if (savedFilter !== 'all' && p.type !== savedFilter) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.promptText.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
       );
-    }
-    return list;
-  }, [prompts, savedIds, savedFilter, savedSearchQuery]);
+    });
+  }, [prompts, savedIdSet, savedFilter, savedSearchQuery]);
+
+  const vipBadgesEnabled =
+    !isOnline ||
+    !monetizationResolved ||
+    Boolean(monetization.enabled && monetization.directLinkUrl.trim());
 
   const activeFeedList = activeTab === 'saved' ? savedPromptsList : filteredPrompts;
   const hasMorePrompts = activeFeedList.length > visibleCount;
@@ -174,10 +321,10 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setVisibleCount((prev) => prev + 36);
+          setVisibleCount((prev) => prev + FEED_PAGE_SIZE);
         }
       },
-      { rootMargin: '400px 0px' }
+      { rootMargin: '450px 0px' }
     );
     observer.observe(target);
     return () => observer.disconnect();
@@ -314,17 +461,15 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           </div>
           <span className="text-[11px] sm:text-xs font-medium text-white/85 whitespace-nowrap">With Ref</span>
           <span className="text-[10px] sm:text-[11px] text-white/45 font-mono tabular-nums -mt-1">
-            {activeTypePrompts.filter((p) => p.hasReference).length}
+            {activeTypeCounts.withRef}
           </span>
         </button>
 
         {categories.map((cat) => {
           const count =
             cat.slug === 'trending'
-              ? activeTypePrompts.filter((p) => p.isTrending).length
-              : activeTypePrompts.filter(
-                  (p) => p.category.toLowerCase() === cat.name.toLowerCase()
-                ).length;
+              ? activeTypeCounts.trending
+              : activeTypeCounts.byCategory.get(cat.name.toLowerCase()) || 0;
           if (count === 0) return null;
           const active = selectedCategory.toLowerCase() === cat.name.toLowerCase();
           return (
@@ -413,104 +558,16 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
         <div className="flex gap-3 sm:gap-4 items-start">
           {columns.map((colItems, colIdx) => (
             <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
-              {colItems.map((item) => {
-                const saved = savedIds.includes(item.id);
-                const showVipBadge = Boolean(
-                  item.isVip && monetization.enabled && monetization.directLinkUrl.trim()
-                );
-                return (
-                  <article
-                    key={item.id}
-                    onClick={() => setSelectedPrompt(item)}
-                    className="rounded-2xl overflow-hidden bg-[#180E29] border border-white/10 hover:border-[#FF4593]/45 active:scale-[0.985] transition-all cursor-pointer group shadow-lg"
-                  >
-                    <div className="relative overflow-hidden bg-[#0E071B]">
-                      <SmartImage
-                        src={item.imageUrl}
-                        alt={item.title}
-                        className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
-                          item.aspectRatio === '9:16'
-                            ? 'aspect-[9/14]'
-                            : item.aspectRatio === '1:1'
-                            ? 'aspect-square'
-                            : 'aspect-[3/4]'
-                        }`}
-                      />
-
-                      {/* Top Overlay Controls */}
-                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {item.type === 'video' && (
-                            <span className="px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1">
-                              <Clapperboard className="w-3 h-3 text-[#FF4593]" />
-                              VIDEO
-                            </span>
-                          )}
-                          {showVipBadge && (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-400/95 backdrop-blur-md text-[10px] font-bold text-[#140B24] flex items-center gap-1 shadow-sm">
-                              <Crown className="w-3 h-3" />
-                              VIP
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleSave(item.id);
-                            showToast(saved ? 'Removed from Saved' : 'Saved to your library');
-                          }}
-                          aria-label={saved ? 'Unsave prompt' : 'Save prompt'}
-                          className={`pointer-events-auto min-h-[34px] min-w-[34px] rounded-xl backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
-                            saved
-                              ? 'bg-[#FF4593] text-white'
-                              : 'bg-black/55 text-white/90 hover:bg-black/75'
-                          }`}
-                        >
-                          <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
-                        </button>
-                      </div>
-
-                      {/* Video Play Center Icon */}
-                      {item.type === 'video' && (
-                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <div className="w-10 h-10 rounded-full bg-black/50 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white">
-                            <Play className="w-4 h-4 fill-current ml-0.5" />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Bottom Gradient Scrim on Image */}
-                      <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 via-black/25 to-transparent pointer-events-none" />
-                    </div>
-
-                    {/* Clean Card Footer */}
-                    <div className="p-2.5 sm:p-3 space-y-1">
-                      <h3 className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
-                        {item.title}
-                      </h3>
-                      <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-white/55 truncate">
-                        <span className="truncate">{item.category}</span>
-                        {item.duration && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="shrink-0">{item.duration}</span>
-                          </>
-                        )}
-                        {item.hasReference && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[#FF9E2C] font-medium shrink-0">
-                              REF{item.referenceCount > 1 ? ` x${item.referenceCount}` : ''}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
+              {colItems.map((item) => (
+                <PromptCard
+                  key={item.id}
+                  item={item}
+                  saved={savedIdSet.has(item.id)}
+                  showVipBadge={Boolean(item.isVip && vipBadgesEnabled)}
+                  onSelect={handleSelectPrompt}
+                  onToggleSaveItem={handleToggleSaveCard}
+                />
+              ))}
             </div>
           ))}
         </div>
@@ -519,7 +576,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           <div ref={loadMoreRef} className="pt-2 pb-4 flex flex-col items-center gap-2">
             <button
               type="button"
-              onClick={() => setVisibleCount((prev) => prev + 36)}
+              onClick={() => setVisibleCount((prev) => prev + FEED_PAGE_SIZE)}
               className="px-6 py-3 rounded-2xl bg-[#180E29] border border-white/15 hover:border-[#FF4593]/50 text-xs font-semibold text-white cursor-pointer transition-colors"
             >
               Load More ({items.length - visibleCount} remaining)
@@ -533,7 +590,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   return (
     <div className="min-h-screen bg-[#090412] text-white pb-28">
       {/* Unified Sticky Safe-Area Top App Bar */}
-      <div className="sticky top-0 z-30 bg-[#090412]/90 backdrop-blur-xl border-b border-white/[0.06] pt-safe">
+      <div className="sticky top-0 z-30 bg-[#090412]/98 border-b border-white/[0.08] pt-safe">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
@@ -606,11 +663,11 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
                   { id: 'all', label: `All ${savedIds.length}` },
                   {
                     id: 'image',
-                    label: `Images ${prompts.filter((p) => savedIds.includes(p.id) && p.type === 'image').length}`,
+                    label: `Images ${savedCounts.image}`,
                   },
                   {
                     id: 'video',
-                    label: `Videos ${prompts.filter((p) => savedIds.includes(p.id) && p.type === 'video').length}`,
+                    label: `Videos ${savedCounts.video}`,
                   },
                 ] as const
               ).map((tab) => (
@@ -872,7 +929,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       {/* Fixed Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-[#120822]/95 backdrop-blur-xl border-t border-white/10 pb-safe"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-[#120822] border-t border-white/10 pb-safe"
       >
         <div className="max-w-xl mx-auto grid grid-cols-4 h-16 items-center px-2">
           {(
@@ -923,7 +980,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
         <div className="fixed inset-0 z-50 flex">
           <div
             onClick={() => setDrawerOpen(false)}
-            className="flex-1 bg-black/65 backdrop-blur-sm"
+            className="flex-1 bg-black/75"
           />
           <aside className="w-80 max-w-[85vw] bg-[#120822] border-l border-white/10 px-5 pt-safe pb-safe flex flex-col justify-between overflow-y-auto">
             <div className="space-y-6">
@@ -1037,7 +1094,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
       {/* Info Modal */}
       {infoModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-5">
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
           <div className="max-w-md w-full rounded-3xl bg-[#180E29] border border-white/10 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold font-display capitalize">
@@ -1078,10 +1135,12 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       <PromptDetailModal
         prompt={selectedPrompt}
         monetization={monetization}
-        isSaved={selectedPrompt ? savedIds.includes(selectedPrompt.id) : false}
+        monetizationResolved={monetizationResolved}
+        isOnline={isOnline}
+        isSaved={selectedPrompt ? savedIdSet.has(selectedPrompt.id) : false}
         onClose={() => setSelectedPrompt(null)}
         onToggleSave={(id) => {
-          const already = savedIds.includes(id);
+          const already = savedIdSet.has(id);
           onToggleSave(id);
           showToast(already ? 'Removed from Saved' : 'Saved to your library');
         }}
@@ -1091,7 +1150,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-20 left-4 right-4 z-50 mx-auto max-w-md pointer-events-none">
-          <div className="rounded-2xl bg-[#24133D]/95 backdrop-blur-md border border-white/15 px-4 py-3 text-xs font-medium text-white shadow-2xl text-center">
+          <div className="rounded-2xl bg-[#24133D] border border-white/15 px-4 py-3 text-xs font-medium text-white shadow-2xl text-center">
             {toast}
           </div>
         </div>

@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import {
   Bookmark,
   Check,
@@ -10,6 +12,7 @@ import {
   Play,
   Share2,
   Sparkles,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { APP_ICON_URL, APP_NAME } from '../constants/appConfig';
@@ -19,6 +22,8 @@ import { SmartImage } from './SmartImage';
 interface PromptDetailModalProps {
   prompt: PromptItem | null;
   monetization: MonetizationConfig;
+  monetizationResolved: boolean;
+  isOnline: boolean;
   isSaved: boolean;
   onClose: () => void;
   onToggleSave: (promptId: string) => void;
@@ -71,9 +76,19 @@ function openExternalUrlSync(url: string): void {
   document.body.removeChild(anchor);
 }
 
+function isNativePlatformSafe(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
 export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
   prompt,
   monetization,
+  monetizationResolved,
+  isOnline,
   isSaved,
   onClose,
   onToggleSave,
@@ -84,73 +99,175 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [isVipUnlocked, setIsVipUnlocked] = useState(false);
   const [adVerifying, setAdVerifying] = useState(false);
-  const [adSecondsLeft, setAdSecondsLeft] = useState(0);
+  const [adWarning, setAdWarning] = useState<string | null>(null);
+  const [adElapsedSec, setAdElapsedSec] = useState(0);
+
   const timerRef = useRef<number | null>(null);
-  const adTimerRef = useRef<number | null>(null);
+  const adOpenedAtRef = useRef<number | null>(null);
+  const adLeftScreenRef = useRef<boolean>(false);
+  const adPromptIdRef = useRef<string | null>(null);
+  const adUiTickRef = useRef<number | null>(null);
+  const browserListenerRef = useRef<{ remove: () => Promise<void> } | null>(null);
+
+  const cleanupAdListeners = useCallback(() => {
+    if (adUiTickRef.current) {
+      window.clearInterval(adUiTickRef.current);
+      adUiTickRef.current = null;
+    }
+    if (browserListenerRef.current) {
+      const handle = browserListenerRef.current;
+      browserListenerRef.current = null;
+      handle.remove().catch(() => {
+        // Ignore cleanup errors
+      });
+    }
+    adOpenedAtRef.current = null;
+    adLeftScreenRef.current = false;
+    adPromptIdRef.current = null;
+  }, []);
+
+  const waitTotalSeconds = Math.max(3, Math.min(30, Math.floor(monetization.waitSeconds || 6)));
+  const unlockHours = Math.max(1, Math.min(720, Math.floor(monetization.unlockDurationHours || 24)));
+
+  const evaluateAdReturn = useCallback(
+    (source: 'browserFinished' | 'visibility') => {
+      const startedAt = adOpenedAtRef.current;
+      const targetPromptId = adPromptIdRef.current;
+      if (!startedAt || !targetPromptId) return;
+
+      // Ignore immediate stray visibility events before the user actually left the page
+      if (source === 'visibility' && !adLeftScreenRef.current) {
+        return;
+      }
+
+      const elapsedMs = Date.now() - startedAt;
+      const elapsedSec = Math.floor(elapsedMs / 1000);
+
+      cleanupAdListeners();
+      setAdVerifying(false);
+      setAdElapsedSec(0);
+
+      if (elapsedSec >= waitTotalSeconds) {
+        storePromptVipUnlock(targetPromptId, unlockHours);
+        if (prompt && prompt.id === targetPromptId) {
+          setIsVipUnlocked(true);
+        }
+        setAdWarning(null);
+        onNotify(`VIP prompt unlocked for ${unlockHours}h! Tap Generate Prompt.`);
+      } else {
+        const msg = `Ad closed too early (${Math.max(0, elapsedSec)}s / ${waitTotalSeconds}s). Stay on the ad page for at least ${waitTotalSeconds} seconds to unlock.`;
+        setAdWarning(msg);
+        onNotify(`Stay on the ad for ${waitTotalSeconds}s to unlock`);
+      }
+    },
+    [cleanupAdListeners, onNotify, prompt, unlockHours, waitTotalSeconds]
+  );
+
+  // Track user returning from ad via visibilitychange (works for both web tabs and Android fallback)
+  useEffect(() => {
+    if (!adVerifying) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        adLeftScreenRef.current = true;
+      } else if (document.visibilityState === 'visible' && adLeftScreenRef.current) {
+        evaluateAdReturn('visibility');
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [adVerifying, evaluateAdReturn]);
 
   useEffect(() => {
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    if (adTimerRef.current) {
-      window.clearInterval(adTimerRef.current);
-      adTimerRef.current = null;
-    }
+    cleanupAdListeners();
     setStage('idle');
     setProgress(0);
     setCopied(false);
     setAdVerifying(false);
-    setAdSecondsLeft(0);
+    setAdWarning(null);
+    setAdElapsedSec(0);
     setIsVipUnlocked(prompt ? isPromptVipUnlocked(prompt.id) : false);
     return () => {
       if (timerRef.current) {
         window.clearInterval(timerRef.current);
         timerRef.current = null;
       }
-      if (adTimerRef.current) {
-        window.clearInterval(adTimerRef.current);
-        adTimerRef.current = null;
-      }
+      cleanupAdListeners();
     };
-  }, [prompt?.id]);
+  }, [prompt?.id, cleanupAdListeners]);
 
   if (!prompt) return null;
 
   const directLinkUrl = monetization.directLinkUrl.trim();
-  const vipGateActive = Boolean(prompt.isVip && monetization.enabled && directLinkUrl);
+  const isVipPrompt = Boolean(prompt.isVip);
+  const explicitlyDisabled =
+    monetizationResolved && isOnline && (!monetization.enabled || !directLinkUrl);
+
+  // Fail-closed: VIP prompts stay locked offline or while monetization status is loading
+  const vipGateActive = isVipPrompt && !explicitlyDisabled;
+  const offlineBlocked = vipGateActive && !isVipUnlocked && !isOnline;
+  const configPending = vipGateActive && !isVipUnlocked && isOnline && !monetizationResolved;
   const needsWatchAd = vipGateActive && !isVipUnlocked;
-  const waitTotalSeconds = Math.max(3, Math.min(30, Math.floor(monetization.waitSeconds || 6)));
-  const unlockHours = Math.max(1, Math.min(720, Math.floor(monetization.unlockDurationHours || 24)));
 
-  const handleWatchAdToUnlock = () => {
+  const openAdInApp = async () => {
     if (!directLinkUrl) return;
+    if (isNativePlatformSafe()) {
+      try {
+        if (browserListenerRef.current) {
+          await browserListenerRef.current.remove().catch(() => {});
+          browserListenerRef.current = null;
+        }
+        browserListenerRef.current = await Browser.addListener('browserFinished', () => {
+          evaluateAdReturn('browserFinished');
+        });
+        await Browser.open({
+          url: directLinkUrl,
+          toolbarColor: '#090412',
+          presentationStyle: 'fullscreen',
+        });
+        return;
+      } catch {
+        // Fallback to standard external link if Custom Tab fails on older devices
+      }
+    }
     openExternalUrlSync(directLinkUrl);
+  };
 
-    if (adTimerRef.current) {
-      window.clearInterval(adTimerRef.current);
-      adTimerRef.current = null;
+  const handleWatchAdToUnlock = async () => {
+    if (!isOnline) {
+      setAdWarning('No internet connection. Connect to mobile data or Wi-Fi to watch the ad and unlock this VIP prompt.');
+      onNotify('Internet required to unlock VIP prompt');
+      return;
+    }
+    if (!directLinkUrl) {
+      setAdWarning('Ad link is still loading. Please wait a moment and try again.');
+      return;
     }
 
+    cleanupAdListeners();
+    setAdWarning(null);
+    adOpenedAtRef.current = Date.now();
+    adLeftScreenRef.current = false;
+    adPromptIdRef.current = prompt.id;
     setAdVerifying(true);
-    setAdSecondsLeft(waitTotalSeconds);
+    setAdElapsedSec(0);
 
-    adTimerRef.current = window.setInterval(() => {
-      setAdSecondsLeft((prev) => {
-        if (prev <= 1) {
-          if (adTimerRef.current) {
-            window.clearInterval(adTimerRef.current);
-            adTimerRef.current = null;
-          }
-          storePromptVipUnlock(prompt.id, unlockHours);
-          setAdVerifying(false);
-          setIsVipUnlocked(true);
-          onNotify(`VIP prompt unlocked for ${unlockHours}h! Tap Generate Prompt.`);
-          return 0;
-        }
-        return prev - 1;
-      });
+    adUiTickRef.current = window.setInterval(() => {
+      if (!adOpenedAtRef.current) return;
+      setAdElapsedSec(Math.floor((Date.now() - adOpenedAtRef.current) / 1000));
     }, 1000);
+
+    await openAdInApp();
+  };
+
+  const handleCancelAdAttempt = () => {
+    cleanupAdListeners();
+    setAdVerifying(false);
+    setAdElapsedSec(0);
+    setAdWarning('Ad cancelled. Watch the sponsored ad to unlock Generate Prompt.');
   };
 
   const startGenerate = () => {
@@ -223,7 +340,7 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
   const strokeDashoffset = circumference - (progress / 100) * circumference;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#090412]/95 backdrop-blur-xl overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-[#090412] overflow-y-auto">
       <div className="max-w-2xl mx-auto min-h-screen flex flex-col px-4 pt-safe pb-safe">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-4 pb-4">
@@ -286,7 +403,7 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
 
             {prompt.type === 'video' && !prompt.videoUrl && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">
-                <div className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center text-white">
+                <div className="w-14 h-14 rounded-full bg-black/70 border border-white/25 flex items-center justify-center text-white">
                   <Play className="w-6 h-6 fill-current ml-0.5" />
                 </div>
               </div>
@@ -345,40 +462,80 @@ export const PromptDetailModal: React.FC<PromptDetailModalProps> = ({
                 <div className="rounded-2xl bg-[#1C1030] border border-amber-400/35 p-4 space-y-3.5">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
-                      <Crown className="w-5 h-5" />
+                      {offlineBlocked ? <WifiOff className="w-5 h-5" /> : <Crown className="w-5 h-5" />}
                     </div>
                     <div className="space-y-0.5">
-                      <p className="text-sm font-semibold text-white">VIP Prompt Locked</p>
+                      <p className="text-sm font-semibold text-white">
+                        {offlineBlocked ? 'Internet Required for VIP Prompt' : 'VIP Prompt Locked'}
+                      </p>
                       <p className="text-xs text-white/65 leading-relaxed">
-                        Watch one quick sponsored ad ({waitTotalSeconds}s) to unlock{' '}
-                        <strong className="text-white">Generate Prompt</strong> for {unlockHours}h.
+                        {offlineBlocked ? (
+                          'Turn on Wi-Fi or mobile data to watch one short sponsored ad and unlock this VIP prompt.'
+                        ) : configPending ? (
+                          'Checking VIP ad settings... Please stay connected to the internet.'
+                        ) : (
+                          <>
+                            Stay on the sponsored ad for at least{' '}
+                            <strong className="text-white">{waitTotalSeconds}s</strong> inside the
+                            app browser, then press Back to unlock{' '}
+                            <strong className="text-white">Generate Prompt</strong> for{' '}
+                            {unlockHours}h.
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
 
-                  {!adVerifying ? (
+                  {adWarning && (
+                    <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 leading-relaxed">
+                      {adWarning}
+                    </div>
+                  )}
+
+                  {offlineBlocked ? (
                     <button
                       type="button"
+                      disabled
+                      className="w-full min-h-[48px] rounded-2xl bg-white/10 border border-white/10 text-white/55 font-semibold text-sm flex items-center justify-center gap-2 cursor-not-allowed"
+                    >
+                      <WifiOff className="w-4 h-4" />
+                      Offline — Connect to Unlock
+                    </button>
+                  ) : !adVerifying ? (
+                    <button
+                      type="button"
+                      disabled={configPending || !directLinkUrl}
                       onClick={handleWatchAdToUnlock}
-                      className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-amber-400 via-[#FF9E2C] to-[#FF4593] text-[#140B24] font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                      className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-amber-400 via-[#FF9E2C] to-[#FF4593] text-[#140B24] font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
                     >
                       <Play className="w-4 h-4 fill-current" />
-                      Watch Ad to Unlock
+                      {configPending ? 'Loading Ad...' : 'Watch Ad to Unlock'}
                     </button>
                   ) : (
                     <div className="space-y-2.5">
-                      <div className="w-full min-h-[48px] rounded-2xl bg-[#271742] border border-amber-400/35 text-amber-200 font-semibold text-sm flex items-center justify-center gap-2">
-                        <Clock className="w-4 h-4 animate-pulse" />
-                        Verifying ad view... {adSecondsLeft}s
+                      <div className="w-full min-h-[48px] rounded-2xl bg-[#271742] border border-amber-400/35 text-amber-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 px-3 text-center">
+                        <Clock className="w-4 h-4 shrink-0" />
+                        {adElapsedSec >= waitTotalSeconds
+                          ? 'Ad complete! Press Back from the ad screen to unlock.'
+                          : `Waiting for ad view... (${adElapsedSec}s / ${waitTotalSeconds}s min)`}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openExternalUrlSync(directLinkUrl)}
-                        className="w-full py-1.5 text-xs text-white/60 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Ad didn&apos;t open? Tap to re-open
-                      </button>
+                      <div className="flex items-center justify-center gap-4">
+                        <button
+                          type="button"
+                          onClick={openAdInApp}
+                          className="py-1.5 text-xs text-white/70 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Re-open ad
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelAdAttempt}
+                          className="py-1.5 text-xs text-rose-300 hover:text-rose-200 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
