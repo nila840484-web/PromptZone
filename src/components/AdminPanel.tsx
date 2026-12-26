@@ -2,10 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   browserPopupRedirectResolver,
+  browserSessionPersistence,
   EmailAuthProvider,
+  inMemoryPersistence,
   linkWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -257,7 +260,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (raw.includes('auth/provider-already-linked')) {
       return 'A password is already linked to this account.';
     }
+    if (raw.includes('DB_TIMEOUT')) {
+      return 'Browser storage timed out while saving your login session. Please clear site data for this page (or try an Incognito/fresh Chrome tab) and try again.';
+    }
     return raw || 'Sign-in failed';
+  };
+
+  const isDbTimeoutError = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err);
+    return raw.includes('DB_TIMEOUT');
+  };
+
+  const runWithStorageFallback = async (action: () => Promise<void>) => {
+    if (!auth) return;
+    try {
+      await action();
+    } catch (firstErr) {
+      if (!isDbTimeoutError(firstErr)) throw firstErr;
+      try {
+        await setPersistence(auth, browserSessionPersistence);
+        await action();
+      } catch (secondErr) {
+        if (!isDbTimeoutError(secondErr)) throw secondErr;
+        await setPersistence(auth, inMemoryPersistence);
+        await action();
+      }
+    }
   };
 
   const handleGoogleSignIn = async () => {
@@ -275,7 +303,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
     setAuthBusy(true);
     try {
-      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      await runWithStorageFallback(async () => {
+        await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      });
     } catch (err) {
       setAuthError(formatAuthError(err));
     } finally {
@@ -291,14 +321,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setAuthError('Firebase Auth could not initialize in this browser.');
       return;
     }
-    const email = loginEmail.trim();
+    const email = loginEmail.trim().toLowerCase();
     if (!email || !loginPassword) {
       setAuthError('Please enter both your email address and password.');
       return;
     }
     setAuthBusy(true);
     try {
-      await signInWithEmailAndPassword(auth, email, loginPassword);
+      await runWithStorageFallback(async () => {
+        await signInWithEmailAndPassword(auth, email, loginPassword);
+      });
       setLoginPassword('');
     } catch (err) {
       setAuthError(formatAuthError(err));

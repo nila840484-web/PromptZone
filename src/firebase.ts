@@ -1,5 +1,15 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  initializeAuth,
+  inMemoryPersistence,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -28,7 +38,21 @@ try {
   } catch {
     dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
-  authInstance = getAuth(app);
+  try {
+    authInstance = initializeAuth(app, {
+      persistence: [
+        browserLocalPersistence,
+        browserSessionPersistence,
+        inMemoryPersistence,
+      ],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    authInstance = getAuth(app);
+    setPersistence(authInstance, browserLocalPersistence).catch(() => {
+      // Ignore if persistence switch is unavailable
+    });
+  }
 } catch (error) {
   firebaseInitError = error instanceof Error ? error.message : String(error);
   console.error('Firebase initialization failed:', firebaseInitError);
