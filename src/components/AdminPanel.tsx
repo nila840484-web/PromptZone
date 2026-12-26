@@ -46,6 +46,7 @@ import {
   APP_VERSION,
   APP_VERSION_CODE,
   BUNDLED_IMAGE_PRESETS,
+  PASSWORD_ADMIN_EMAIL,
 } from '../constants/appConfig';
 import { auth, googleProvider } from '../firebase';
 import {
@@ -105,7 +106,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
 
   // Email + Password Login Form State
-  const [loginEmail, setLoginEmail] = useState(ADMIN_EMAIL);
+  const [loginEmail, setLoginEmail] = useState(PASSWORD_ADMIN_EMAIL);
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
@@ -191,11 +192,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   })();
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
-  const isAdminEmailMatch = user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-  const isAuthorizedAdmin = Boolean(user?.emailVerified) && Boolean(isAdminEmailMatch);
+  const normalizedEmail = user?.email?.toLowerCase() || '';
+  const isGoogleAdminEmail = normalizedEmail === ADMIN_EMAIL.toLowerCase();
+  const isPasswordAdminEmail = normalizedEmail === PASSWORD_ADMIN_EMAIL.toLowerCase();
+  const isAdminEmailMatch = isGoogleAdminEmail || isPasswordAdminEmail;
   const hasPasswordProvider = Boolean(
     user?.providerData?.some((provider) => provider.providerId === 'password')
   );
+  const hasGoogleProvider = Boolean(
+    user?.providerData?.some((provider) => provider.providerId === 'google.com')
+  );
+  const isPasswordOnlyAuthorized = isPasswordAdminEmail && hasPasswordProvider && !hasGoogleProvider;
+  const isAuthorizedAdmin =
+    isPasswordOnlyAuthorized || (Boolean(user?.emailVerified) && isGoogleAdminEmail);
 
   const notify = (msg: string) => {
     setStatusMsg(msg);
@@ -674,7 +683,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               {APP_NAME} <span className="brand-gradient-text">Admin</span>
             </h1>
             <p className="text-xs text-white/65">
-              Sign in with Email &amp; Password or Google using your authorized admin account ({ADMIN_EMAIL}).
+              Sign in with Email &amp; Password ({PASSWORD_ADMIN_EMAIL}) or Google ({ADMIN_EMAIL})
+              to manage prompts and push app updates.
             </p>
           </div>
 
@@ -700,7 +710,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder={ADMIN_EMAIL}
+                  placeholder={PASSWORD_ADMIN_EMAIL}
                   className="w-full rounded-xl bg-[#0D061A] border border-white/10 pl-10 pr-3.5 py-3 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#FF4593]"
                 />
               </div>
@@ -810,8 +820,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     );
   }
 
-  // Right Admin Email but Unverified Email Gate
-  if (isAdminEmailMatch && !user.emailVerified) {
+  // Right Google Admin Email but Unverified Email Gate
+  if (isGoogleAdminEmail && !user.emailVerified) {
     return (
       <div className="min-h-screen bg-[#090412] text-white flex items-center justify-center p-5">
         <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-amber-400/35 p-7 space-y-5 text-center">
@@ -879,9 +889,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="space-y-1.5">
             <h2 className="text-xl font-bold font-display">Access Denied</h2>
             <p className="text-xs text-white/70">
-              Signed in as <span className="text-white font-medium">{user.email}</span>. Only{' '}
-              <span className="text-[#FF9E2C] font-medium">{ADMIN_EMAIL}</span> has admin
-              permissions.
+              {isPasswordAdminEmail && hasGoogleProvider ? (
+                <>
+                  <span className="text-white font-medium">{user.email}</span> must sign in using{' '}
+                  <span className="text-[#FF9E2C] font-medium">Email &amp; Password only</span>{' '}
+                  (Google Sign-In is disabled for this account).
+                </>
+              ) : (
+                <>
+                  Signed in as <span className="text-white font-medium">{user.email}</span>. Only{' '}
+                  <span className="text-[#FF9E2C] font-medium">{PASSWORD_ADMIN_EMAIL}</span>{' '}
+                  (Password) or <span className="text-[#FF9E2C] font-medium">{ADMIN_EMAIL}</span>{' '}
+                  (Google) has admin permissions.
+                </>
+              )}
             </p>
           </div>
           <div className="flex flex-col gap-2.5">

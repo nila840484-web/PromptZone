@@ -32,10 +32,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() &&
+    function isPasswordAdmin() {
+      return isSignedIn() &&
         request.auth.token.email != null &&
-        request.auth.token.email.lower() == 'khansrabon441@gmail.com';
+        request.auth.token.email.lower() == 'new@gmail.com' &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function isBootstrappedAdmin() {
+      return (isVerifiedUser() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.lower() == 'khansrabon441@gmail.com') ||
+        isPasswordAdmin();
     }
 
     function isAdmin() {
