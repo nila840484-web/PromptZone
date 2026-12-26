@@ -1,6 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { browserPopupRedirectResolver, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  EmailAuthProvider,
+  linkWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updatePassword,
+  type User,
+} from 'firebase/auth';
 import {
   ArrowLeft,
   Check,
@@ -10,17 +21,23 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileUp,
   FolderPlus,
+  KeyRound,
   LogIn,
   LogOut,
+  Mail,
   Plus,
+  RefreshCw,
   Rocket,
   Search,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ADMIN_EMAIL,
@@ -81,9 +98,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<AdminTab>('prompts');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Email + Password Login Form State
+  const [loginEmail, setLoginEmail] = useState(ADMIN_EMAIL);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+
+  // In-Panel Set / Change Password Modal State
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordModalMsg, setPasswordModalMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [passwordBusy, setPasswordBusy] = useState(false);
 
   // Prompt Form State
   const [editingPromptId, setEditingPromptId] = useState<string | null>(null);
@@ -159,9 +191,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   })();
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
-  const isAuthorizedAdmin =
-    Boolean(user?.emailVerified) &&
-    user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  const isAdminEmailMatch = user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  const isAuthorizedAdmin = Boolean(user?.emailVerified) && Boolean(isAdminEmailMatch);
+  const hasPasswordProvider = Boolean(
+    user?.providerData?.some((provider) => provider.providerId === 'password')
+  );
 
   const notify = (msg: string) => {
     setStatusMsg(msg);
@@ -189,25 +223,190 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (raw.includes('auth/popup-closed-by-user')) {
       return 'Sign-in window was closed before completing login. Please try again.';
     }
+    if (
+      raw.includes('auth/invalid-credential') ||
+      raw.includes('auth/wrong-password') ||
+      raw.includes('auth/user-not-found')
+    ) {
+      return 'Invalid email or password. If you previously signed in with Google, sign in with Google once and set a password from inside Admin.';
+    }
+    if (raw.includes('auth/invalid-email')) {
+      return 'Please enter a valid email address.';
+    }
+    if (raw.includes('auth/too-many-requests')) {
+      return 'Too many failed attempts. Please wait a few minutes or reset your password.';
+    }
+    if (raw.includes('auth/operation-not-allowed')) {
+      return 'Email/Password sign-in is not enabled in Firebase Console yet.';
+    }
+    if (raw.includes('auth/weak-password')) {
+      return 'Password must be at least 6 characters long.';
+    }
+    if (raw.includes('auth/requires-recent-login')) {
+      return 'For security, please sign out and sign in again with Google (or use Send Reset Email) before changing your password.';
+    }
+    if (raw.includes('auth/provider-already-linked')) {
+      return 'A password is already linked to this account.';
+    }
     return raw || 'Sign-in failed';
   };
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    setAuthSuccess(null);
     if (!auth) {
       setAuthError('Firebase Auth could not initialize in this browser.');
       return;
     }
     if (isNativeApp) {
       setAuthError(
-        'Google Sign-In cannot open inside the Android APK WebView. Please open your Admin Website in Chrome to manage prompts.'
+        'Google Sign-In cannot open inside the Android APK WebView. Please use Email & Password above, or open your Admin Website in Chrome.'
       );
       return;
     }
+    setAuthBusy(true);
     try {
       await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
     } catch (err) {
       setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEmailSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthSuccess(null);
+    if (!auth) {
+      setAuthError('Firebase Auth could not initialize in this browser.');
+      return;
+    }
+    const email = loginEmail.trim();
+    if (!email || !loginPassword) {
+      setAuthError('Please enter both your email address and password.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await signInWithEmailAndPassword(auth, email, loginPassword);
+      setLoginPassword('');
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setAuthError(null);
+    setAuthSuccess(null);
+    if (!auth) {
+      setAuthError('Firebase Auth could not initialize in this browser.');
+      return;
+    }
+    const email = loginEmail.trim();
+    if (!email) {
+      setAuthError('Enter your admin email above first, then tap Forgot Password.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setAuthSuccess(`Password reset link sent to ${email}. Check your inbox and spam folder.`);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSendVerificationEmail = async () => {
+    if (!user) return;
+    setAuthError(null);
+    setAuthSuccess(null);
+    setAuthBusy(true);
+    try {
+      await sendEmailVerification(user);
+      setAuthSuccess(`Verification link sent to ${user.email}. Click it in your inbox, then tap "I've Verified".`);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (!user) return;
+    setAuthError(null);
+    setAuthSuccess(null);
+    setAuthBusy(true);
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+      if (user.emailVerified) {
+        window.location.reload();
+      } else {
+        setAuthError('Email is still not verified yet. Open the link from your inbox and try again.');
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSaveAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !user.email) return;
+    setPasswordModalMsg(null);
+    if (newPassword.length < 6) {
+      setPasswordModalMsg({ type: 'err', text: 'Password must be at least 6 characters long.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordModalMsg({ type: 'err', text: 'Passwords do not match.' });
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      if (hasPasswordProvider) {
+        await updatePassword(user, newPassword);
+        setPasswordModalMsg({
+          type: 'ok',
+          text: 'Admin password updated! You can now sign in with Email + Password.',
+        });
+      } else {
+        const credential = EmailAuthProvider.credential(user.email, newPassword);
+        await linkWithCredential(user, credential);
+        setPasswordModalMsg({
+          type: 'ok',
+          text: 'Password linked to your Google account! You can now sign in with either Google or Email + Password.',
+        });
+      }
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setPasswordModalMsg({ type: 'err', text: formatAuthError(err) });
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const handleSendResetFromModal = async () => {
+    if (!auth || !user?.email) return;
+    setPasswordModalMsg(null);
+    setPasswordBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, user.email);
+      setPasswordModalMsg({
+        type: 'ok',
+        text: `Password reset email sent to ${user.email}.`,
+      });
+    } catch (err) {
+      setPasswordModalMsg({ type: 'err', text: formatAuthError(err) });
+    } finally {
+      setPasswordBusy(false);
     }
   };
 
@@ -464,7 +663,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   if (!user) {
     return (
       <div className="min-h-screen bg-[#090412] text-white flex items-center justify-center p-5">
-        <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-white/10 p-7 space-y-6 text-center shadow-2xl">
+        <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-white/10 p-7 space-y-5 text-center shadow-2xl">
           <img
             src={APP_ICON_URL}
             alt={APP_NAME}
@@ -475,22 +674,96 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               {APP_NAME} <span className="brand-gradient-text">Admin</span>
             </h1>
             <p className="text-xs text-white/65">
-              Sign in with your authorized Gmail ({ADMIN_EMAIL}) to manage prompts and push app
-              updates.
+              Sign in with Email &amp; Password or Google using your authorized admin account ({ADMIN_EMAIL}).
             </p>
           </div>
+
           {authError && (
             <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 p-3 text-xs text-rose-200 leading-relaxed text-left">
               {authError}
             </div>
           )}
+          {authSuccess && (
+            <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 p-3 text-xs text-emerald-200 leading-relaxed text-left">
+              {authSuccess}
+            </div>
+          )}
+
+          <form onSubmit={handleEmailSignIn} className="space-y-3 text-left">
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-white/65">Admin Email</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder={ADMIN_EMAIL}
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 pl-10 pr-3.5 py-3 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-white/65">Password</label>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleForgotPassword}
+                  className="text-[11px] font-medium text-[#FF9E2C] hover:text-white cursor-pointer disabled:opacity-50"
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showLoginPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 pl-10 pr-11 py-3 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#FF4593]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword((prev) => !prev)}
+                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center text-white/50 hover:text-white cursor-pointer"
+                >
+                  {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full min-h-[48px] rounded-2xl brand-gradient text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-50"
+            >
+              <LogIn className="w-4 h-4" />
+              {authBusy ? 'Signing in...' : 'Sign in with Email'}
+            </button>
+          </form>
+
+          <div className="flex items-center gap-3 text-[11px] text-white/40">
+            <div className="h-px flex-1 bg-white/10" />
+            <span>OR</span>
+            <div className="h-px flex-1 bg-white/10" />
+          </div>
+
           <div className="space-y-2.5">
             <button
               type="button"
+              disabled={authBusy}
               onClick={handleGoogleSignIn}
-              className="w-full min-h-[48px] rounded-2xl brand-gradient text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+              className="w-full min-h-[46px] rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <LogIn className="w-4 h-4" />
+              <LogIn className="w-4 h-4 text-[#FF9E2C]" />
               Sign in with Google
             </button>
             {!isNativeApp && isInIframe && (
@@ -504,6 +777,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </a>
             )}
           </div>
+
           <div className="rounded-2xl bg-[#0D061A] border border-white/10 p-3 text-left space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-white/55">Current Host Domain</span>
@@ -531,6 +805,64 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               Back to PromptZone App
             </button>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  // Right Admin Email but Unverified Email Gate
+  if (isAdminEmailMatch && !user.emailVerified) {
+    return (
+      <div className="min-h-screen bg-[#090412] text-white flex items-center justify-center p-5">
+        <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-amber-400/35 p-7 space-y-5 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-amber-400/15 text-amber-300 flex items-center justify-center mx-auto">
+            <Mail className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-bold font-display">Verify Your Admin Email</h2>
+            <p className="text-xs text-white/70 leading-relaxed">
+              Signed in as <span className="text-white font-medium">{user.email}</span>. For
+              security, Firebase requires email verification before accessing Admin controls.
+            </p>
+          </div>
+
+          {authError && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 p-3 text-xs text-rose-200 leading-relaxed text-left">
+              {authError}
+            </div>
+          )}
+          {authSuccess && (
+            <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 p-3 text-xs text-emerald-200 leading-relaxed text-left">
+              {authSuccess}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={handleSendVerificationEmail}
+              className="w-full min-h-[46px] rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+            >
+              Send Verification Email
+            </button>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={handleRefreshVerification}
+              className="w-full min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              I&apos;ve Verified — Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => auth && signOut(auth)}
+              className="w-full min-h-[42px] rounded-xl bg-white/5 text-xs font-medium text-white/70 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              Sign Out &amp; Use Google Sign-In
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -614,11 +946,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
             <button
               type="button"
+              onClick={() => {
+                setPasswordModalMsg(null);
+                setNewPassword('');
+                setConfirmPassword('');
+                setPasswordModalOpen(true);
+              }}
+              className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white/90 flex items-center gap-1.5 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#FF9E2C]" />
+              <span className="hidden sm:inline">
+                {hasPasswordProvider ? 'Password' : 'Set Password'}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => auth && signOut(auth)}
               className="px-3.5 py-2 rounded-xl bg-white/10 text-xs font-medium text-white hover:bg-white/15 flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Sign Out
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </div>
@@ -1636,6 +1983,113 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Admin Password Link / Update Modal */}
+      {passwordModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+          <div className="max-w-md w-full rounded-3xl bg-[#140B24] border border-white/10 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#FF9E2C]/15 text-[#FF9E2C] flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold font-display">
+                    {hasPasswordProvider ? 'Change Admin Password' : 'Set Admin Password'}
+                  </h3>
+                  <p className="text-[11px] text-white/55 truncate max-w-[230px]">{user.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                aria-label="Close password modal"
+                className="min-h-[36px] min-w-[36px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-white/70 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-white/65 leading-relaxed">
+              {hasPasswordProvider
+                ? 'Update the password used for Email + Password login. Google Sign-In continues working too.'
+                : 'Link a password to your verified Google admin account so you can log in with either Google or Email + Password.'}
+            </p>
+
+            {passwordModalMsg && (
+              <div
+                className={`rounded-xl p-3 text-xs leading-relaxed border ${
+                  passwordModalMsg.type === 'ok'
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                    : 'bg-rose-500/15 border-rose-500/35 text-rose-200'
+                }`}
+              >
+                {passwordModalMsg.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveAdminPassword} className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-[11px] text-white/70">New Password (min 6 characters)</label>
+                <div className="relative">
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter a strong password"
+                    className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 pr-11 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-white/50 hover:text-white cursor-pointer"
+                  >
+                    {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] text-white/70">Confirm Password</label>
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="w-full rounded-xl bg-[#0D061A] border border-white/10 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF4593]"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button
+                  type="submit"
+                  disabled={passwordBusy}
+                  className="flex-1 min-w-[160px] min-h-[44px] rounded-xl brand-gradient text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+                >
+                  {passwordBusy
+                    ? 'Saving...'
+                    : hasPasswordProvider
+                    ? 'Update Password'
+                    : 'Link Password'}
+                </button>
+                <button
+                  type="button"
+                  disabled={passwordBusy}
+                  onClick={handleSendResetFromModal}
+                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+                >
+                  Send Reset Email
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
